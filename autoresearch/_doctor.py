@@ -9,12 +9,13 @@ import json
 import math
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import _git, _run
+from . import _git, _run, _workspace
 from ._agents._claude_code import agent_env
-from ._config import ConfigError, load
+from ._config import Config, ConfigError, load
 
 OSAUDIT_MIN = (0, 8, 2)
 SCHEMA = "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/autoresearch-v1.json"
@@ -61,7 +62,7 @@ def check(root: Path) -> list[Finding]:
             out.append(Finding("doctor/agent", f"{binary} not found",
                                "install Claude Code, or set agent.binary"))
         else:
-            out += _agent_probe(binary)
+            out += _agent_probe(binary) or _agent_turn(cfg, root)
         if agent.get("sandbox", True) and not shutil.which("bwrap"):
             out.append(Finding("doctor/sandbox", "bwrap (bubblewrap) not found",
                                "install bubblewrap, or set agent.sandbox = false"))
@@ -103,6 +104,22 @@ def _agent_probe(binary: str) -> list[Finding]:
         tail = ((r.stderr or r.stdout).strip().splitlines() or [""])[-1][:200]
         return [Finding("doctor/agent", f"{binary} --version exited {r.returncode}: {tail}", fix)]
     return []
+
+
+def _agent_turn(cfg: Config, root: Path) -> list[Finding]:
+    """One real turn of the agent, sandboxed in a workspace as an attempt is (one small call
+    to its API): what the sandbox forbids the agent, such as a write outside it, shows here."""
+    from ._agents._claude_code import ClaudeCode
+
+    with tempfile.TemporaryDirectory(prefix="ar-doctor-") as tmp:
+        space = Path(tmp) / "agent"
+        _workspace.make(root, space, cfg.holdout_glob)
+        why = ClaudeCode(cfg).probe(space)
+    if why is None:
+        return []
+    return [Finding("doctor/agent-turn", f"the agent cannot run in its sandbox: {why}",
+                    "add the directory it writes to agent.writable, or set agent.binary to "
+                    "the Claude Code executable itself")]
 
 
 def _osaudit() -> list[Finding]:

@@ -154,3 +154,14 @@ def test_payload_is_built_from_state_only(make_study: Make) -> None:
     text = prompt(p)
     assert text.startswith("Automated research loop, attempt 1.")
     assert json.loads(text[text.index("{"):]) == p
+
+
+def test_writable_paths_are_bound(make_study: Make, tmp_path: Path) -> None:
+    extra = tmp_path / "tooling"
+    extra.mkdir()
+    root = make_study(**{'backend = "scripted"': 'backend = "claude-code"\n'
+                                                 f'writable = ["{extra}"]'})
+    argv = ClaudeCode(load(root)).argv(tmp_path / "wt-x", "hi") if shutil.which("bwrap") else []
+    if argv:
+        i = argv.index(str(extra))
+        assert argv[i - 1] == "--bind" and argv[i + 1] == str(extra)

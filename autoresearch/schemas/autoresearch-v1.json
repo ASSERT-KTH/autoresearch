@@ -193,6 +193,14 @@
           "type": "boolean",
           "default": true,
           "description": "Run the agent under bubblewrap, writes confined to its worktree."
+        },
+        "writable": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Directories the sandboxed agent may write besides its workspace and its state directories (~ is expanded): what the agent's own tooling writes elsewhere."
         }
       }
     },

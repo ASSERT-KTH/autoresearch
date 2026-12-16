@@ -138,3 +138,14 @@ def test_agent_env_drops_own_venv(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("VIRTUAL_ENV", "/x")
     env = agent_env()
     assert env["PATH"] == "/usr/bin" and "VIRTUAL_ENV" not in env
+
+
+def test_doctor_runs_one_agent_turn(make_study: Make, tmp_path: Path) -> None:
+    exe = tmp_path / "half-claude"  # starts, but cannot work: what only a real turn shows
+    exe.write_text('#!/bin/sh\n[ "$1" = --version ] && exit 0\necho "cannot write" >&2\nexit 7\n')
+    exe.chmod(0o755)
+    root = make_study(**{'backend = "scripted"': f'backend = "claude-code"\nbinary = "{exe}"\n'
+                                                 "sandbox = false"})
+    found = _doctor.check(root)
+    assert [f.rule for f in found] == ["doctor/agent-turn"]
+    assert "exited 7: cannot write" in found[0].message

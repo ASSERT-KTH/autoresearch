@@ -29,7 +29,7 @@ When asked to "set up autoresearch", run these steps in the repository you were 
    Commit the configuration, the data and any wrapper script.
    If the repository has no measurable objective, make a demonstration study instead: `ar new toy ~/autoresearch-toy && cd ~/autoresearch-toy`.
 
-3. Run the checks and fix every finding (each line says how), until it prints nothing:
+3. Run the checks and fix every finding (each line says how), until it prints nothing. It runs the evaluation once and the agent for one tiny turn, sandboxed as in an attempt:
 
        ar doctor
 
@@ -75,7 +75,8 @@ confirm = "data/holdout-{round}.jsonl"     # round k's held-out data, never read
 holdout_command = ["python3", "make_data.py", "--holdout", "{round}", "--out", "{path}"]
 
 [agent]
-backend = "claude-code"     # or "scripted"; binary, args (e.g. ["--model", "..."]), timeout_seconds, sandbox
+backend = "claude-code"     # or "scripted"; binary, args (e.g. ["--model", "..."]), timeout_seconds,
+                            # sandbox, writable (directories its own tooling writes)
 
 [guard]                     # optional: must exit 0 in an attempt's worktree
 command = ["python", "-m", "pytest", "-q"]

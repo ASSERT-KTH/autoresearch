@@ -38,11 +38,11 @@ def transcripts_dir(study: Path) -> Path:
     return base / "autoresearch" / study.resolve().name
 
 
-def sandbox(worktree: Path, hidden: list[Path], masked: list[Path], home: Path) -> list[str]:
+def sandbox(worktree: Path, hidden: list[Path], masked: list[Path], home: Path,
+            writable: list[Path] | None = None) -> list[str]:
     argv = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
             "--tmpfs", "/tmp", "--bind", str(worktree), str(worktree)]
-    for d in STATE:
-        p = home / d
+    for p in [*(home / d for d in STATE), *(writable or [])]:
         if p.exists():
             argv += ["--bind", str(p), str(p)]
     def visible(p: Path) -> bool:  # what lies under /tmp is gone, but for the worktree
@@ -71,6 +71,7 @@ class ClaudeCode:
         self.binary = str(cfg.agent.get("binary", "claude"))
         self.args = [str(a) for a in cfg.agent.get("args", [])]
         self.sandboxed = bool(cfg.agent.get("sandbox", True))
+        self.writable = [Path(os.path.expanduser(str(p))) for p in cfg.agent.get("writable", [])]
 
     def argv(self, worktree: Path, prompt: str) -> list[str]:
         cmd = [self.binary, "-p", prompt, "--output-format", "json",
@@ -81,7 +82,21 @@ class ClaudeCode:
             raise RuntimeError("agent.sandbox needs bubblewrap (bwrap); or set sandbox = false")
         hidden = [*worktree.glob(self.cfg.holdout_glob), *self.cfg.root.glob(self.cfg.holdout_glob)]
         masked = [self.cfg.root / ".git"]
-        return [*sandbox(worktree, hidden, masked, Path.home()), *cmd]
+        return [*sandbox(worktree, hidden, masked, Path.home(), self.writable), *cmd]
+
+    def probe(self, workspace: Path, timeout: int = 180) -> str | None:
+        """One tiny turn, run exactly as an attempt is: why it fails, or None."""
+        argv = self.argv(workspace, 'Reply with the JSON object {"summary": "probe"} only.')
+        try:
+            r = subprocess.run(argv, cwd=workspace, capture_output=True, text=True,
+                               timeout=timeout, check=False, stdin=subprocess.DEVNULL,
+                               env=agent_env())
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return str(e)
+        if r.returncode != 0:
+            tail = ((r.stderr or r.stdout).strip().splitlines() or [""])[-1]
+            return f"exited {r.returncode}: {tail[:300]}"
+        return None
 
     def run(self, worktree: Path, payload: dict[str, Any], timeout: int) -> AgentRun:
         argv = self.argv(worktree, _payload.prompt(payload))
