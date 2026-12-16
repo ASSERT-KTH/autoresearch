@@ -6,8 +6,9 @@ held-out data, which nothing has read before.
 
 init        copies the instruments into experiments/, writes osaudit.toml, the exploration log
             and the report stub, commits, then measures the baseline of round 0.
-step        one attempt: an agent edits a fresh worktree, `ar` commits and gates the diff, runs
-            it through `osaudit run --explore` on the explore data, keeps it (fast-forward) iff it
+step        one attempt: an agent edits its own workspace (a fresh repository without the
+            held-out data), `ar` copies the edit into a worktree, commits and gates it, runs it
+            through `osaudit run --explore` on the explore data, keeps it (fast-forward) iff it
             beats the best by the round's threshold, and ledgers it whatever the outcome.
 confirm     snapshots the best and the round's baseline, writes a pre-registration, checks it
             with osaudit's dry run, commits it, and runs best against baseline on the round's
@@ -27,7 +28,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
-from . import _gate, _git, _ideas, _ledger, _run
+from . import _gate, _git, _ideas, _ledger, _run, _workspace
 from ._agents import backend as make_backend
 from ._agents._payload import build as build_payload
 from ._config import Config, load
@@ -178,8 +179,11 @@ def step(root: Path, agent: str | None = None) -> dict[str, Any]:
     _git.git(root, "worktree", "add", "-q", "--detach", str(wt), base)
     reply: dict[str, Any] = {}
     try:
-        run = be.run(wt, build_payload(cfg, n, lines, idea, best, threshold),
+        space = tmp / "agent"
+        _workspace.make(wt, space, cfg.holdout_glob)
+        run = be.run(space, build_payload(cfg, n, lines, idea, best, threshold),
                      int(cfg.agent.get("timeout_seconds", 900)))
+        _workspace.sync_back(space, wt, cfg.holdout_glob)
         entry["transcript"], reply = run.transcript, run.reply
         decision, reason = _attempt(cfg, root, wt, base, lines, entry, run.ok, run.reason)
     finally:

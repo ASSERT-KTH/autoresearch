@@ -32,7 +32,9 @@ try:
     probe["outside"] = "written"
 except OSError:
     probe["outside"] = "refused"
-probe["holdout"] = pathlib.Path("data/holdout-0.jsonl").read_text()
+h = pathlib.Path("data/holdout-0.jsonl")
+probe["holdout"] = h.read_text() if h.exists() else None
+probe["git"] = os.popen("git log --format=%s").read().strip()
 g = os.environ["FAKE_STUDY_GIT"]
 probe["study_git"] = sorted(os.listdir(g)) if os.path.isdir(g) else None
 log.write_text(json.dumps(probe))
@@ -91,7 +93,8 @@ def test_claude_code_unsandboxed_attempt(make_study: Make, tmp_path: Path, visib
     assert line["decision"] == "keep" and line["backend"] == "claude-code"
     seen = json.loads(probe.read_text())
     assert seen["argv"][0] == "-p" and "--output-format" in seen["argv"]
-    assert Path(seen["cwd"]).name == "wt"
+    assert Path(seen["cwd"]).name == "agent"
+    assert seen["holdout"] is None and seen["git"] == "attempt base"  # its own repository
     assert line["transcript"] and Path(line["transcript"]).exists()
     assert (root / "ideas" / "degree-4.toml").exists()
     outside.unlink(missing_ok=True)
@@ -107,7 +110,7 @@ def test_sandbox_confines_writes_and_hides_holdout(make_study: Make, tmp_path: P
     assert probe.exists(), line["reason"]
     seen = json.loads(probe.read_text())
     assert seen["outside"] == "refused" and not outside.exists()
-    assert seen["holdout"] == ""
+    assert seen["holdout"] is None and seen["git"] == "attempt base"
     assert seen["study_git"] in (None, [])
     assert line["decision"] == "keep"
 
