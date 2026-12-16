@@ -40,11 +40,23 @@ def osaudit() -> list[str]:
 
 
 def compare_argv(cfg: Config, data: str, seeds: int, *arms: str) -> list[str]:
+    """The instrument's command. A study whose instrument predates `--hide` (`ar init` before
+    0.2.4) keeps running it as it is: `ar doctor` says so (doctor/instrument)."""
     argv = ["python3", COMPARE, "--data", data, "--seeds", str(seeds), "--metric", cfg.metric,
             "--direction", cfg.direction]
     for arm in arms:
         argv += ["--arm", arm]
+    if isolates(cfg.root):
+        argv += ["--hide", cfg.holdout_glob]
+        if cfg.run_sandbox:
+            argv += ["--isolate"]
     return [*argv, "--", *cfg.command]
+
+
+def isolates(root: Path) -> bool:
+    """Whether the study's pinned instrument can hide held-out data from the runs."""
+    path = root / COMPARE
+    return path.exists() and "--isolate" in path.read_text()
 
 
 def labelled(cwd: Path, label: list[str], inputs: list[str], output: str, cmd: list[str],

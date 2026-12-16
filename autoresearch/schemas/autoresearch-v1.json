@@ -104,6 +104,11 @@
           "minimum": 5,
           "maximum": 20,
           "default": 10
+        },
+        "sandbox": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run every evaluation under bubblewrap, on a copy of the tree without the held-out data of other rounds, the study and its repository out of sight (needs an instrument from ar 0.2.4 or later)."
         }
       }
     },

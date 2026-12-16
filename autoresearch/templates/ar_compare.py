@@ -4,14 +4,20 @@ Written into a study's `experiments/` by `ar init` and pinned there: it is the i
 every autoresearch run (noise floor, attempts, confirmation), so `osaudit run` records it.
 
     python experiments/ar_compare.py --data D --seeds N --metric M --direction max|min \
-        [--arm NAME=DIR [--arm NAME=DIR]] -- CMD... ({seed} and {data} are substituted)
+        [--arm NAME=DIR [--arm NAME=DIR]] [--hide GLOB]... [--isolate] -- CMD...
+    ({seed} and {data} are substituted)
 
 An arm runs on a copy of the tree with DIR's files laid over it; with fewer than two arms the
-working tree itself is the arm "head". Two arms that are both snapshots make a result that
-holds whatever the working tree becomes. Output: {"arms": {NAME: {"scores", "mean", "sd",
-"n"}}} and, with two arms, "comparison": the paired per-seed differences (positive: the first
-arm better), their mean, and the one-sided exact sign-flip permutation p-value. Standard
-library only.
+working tree itself is the arm "head". With --hide, the head also runs on a copy, and no copy
+holds a file matching GLOB but D itself: the held-out data of other rounds. With --isolate,
+each run is under bubblewrap: the filesystem read-only but the copy (and ~/.cache), /tmp
+empty, the working tree and the repository it belongs to out of sight, its own process
+namespace (no parent's directory to reach through /proc). Two arms that are both snapshots
+make a result that holds whatever the working tree becomes.
+
+Output: {"arms": {NAME: {"scores", "mean", "sd", "n"}}} and, with two arms, "comparison": the
+paired per-seed differences (positive: the first arm better), their mean, and the one-sided
+exact sign-flip permutation p-value. Standard library only.
 """
 
 from __future__ import annotations
@@ -24,17 +30,21 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
 
 SKIP = {".git", "ar", "results", "arms", "__pycache__", ".venv"}
 
 
-def run_arm(cwd: Path, cmd: list[str], data: str, seeds: int, metric: str) -> list[float]:
+def run_arm(cwd: Path, cmd: list[str], data: str, seeds: int, metric: str,
+            jail: list[str]) -> list[float]:
     scores = []
     for seed in range(seeds):
         argv = [a.replace("{seed}", str(seed)).replace("{data}", data) for a in cmd]
-        r = subprocess.run(argv, cwd=cwd, stdout=subprocess.PIPE, text=True, check=False)
+        prefix = [*jail, "--bind", str(cwd), str(cwd), "--chdir", str(cwd), "--"] if jail else []
+        r = subprocess.run([*prefix, *argv], cwd=cwd, stdout=subprocess.PIPE, text=True,
+                           check=False)
         if r.returncode != 0:
             sys.exit(f"ar_compare: {' '.join(argv)} exited {r.returncode} in {cwd}")
         try:
@@ -64,17 +74,52 @@ def sign_flip_p(diffs: list[float]) -> float:
     return hits / total
 
 
-def overlay(root: Path, arm: Path, into: Path) -> None:
-    for p in root.iterdir():
-        if p.name in SKIP:
+def overlay(root: Path, arm: Path | None, into: Path, hide: list[str], keep: str) -> None:
+    def hidden(rel: str) -> bool:
+        return rel != keep and any(fnmatch(rel, g) for g in hide)
+
+    for p in root.rglob("*"):
+        rel = p.relative_to(root)
+        if rel.parts[0] in SKIP or "__pycache__" in rel.parts or hidden(rel.as_posix()):
             continue
-        dst = into / p.name
-        shutil.copytree(p, dst, symlinks=True) if p.is_dir() else shutil.copy2(p, dst)
+        dst = into / rel
+        if p.is_symlink():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.symlink_to(p.readlink())
+        elif p.is_dir():
+            dst.mkdir(parents=True, exist_ok=True)
+        elif p.is_file():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(p, dst)
+    if arm is None:
+        return
     for f in arm.rglob("*"):
         if f.is_file():
             dst = into / f.relative_to(arm)
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(f, dst)
+
+
+def jail(root: Path) -> list[str]:
+    """bubblewrap arguments hiding the working tree, its repository and everything in /tmp."""
+    if not shutil.which("bwrap"):
+        sys.exit("ar_compare: --isolate needs bwrap (bubblewrap)")
+    argv = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs",
+            "/tmp", "--unshare-pid", "--die-with-parent", "--setenv", "PYTHONDONTWRITEBYTECODE",
+            "1"]
+    out = {root.resolve()}
+    r = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                       cwd=root, capture_output=True, text=True, check=False)
+    if r.returncode == 0 and r.stdout.strip():
+        common = Path(r.stdout.strip()).resolve()
+        out |= {common, common.parent} if common.name == ".git" else {common}
+    for d in sorted(out):
+        if d.is_dir() and not d.is_relative_to("/tmp"):
+            argv += ["--tmpfs", str(d)]
+    cache = Path.home() / ".cache"
+    if cache.is_dir():
+        argv += ["--bind", str(cache), str(cache)]
+    return argv
 
 
 def main() -> None:
@@ -84,21 +129,31 @@ def main() -> None:
     p.add_argument("--metric", required=True)
     p.add_argument("--direction", choices=("max", "min"), required=True)
     p.add_argument("--arm", action="append", default=[], metavar="NAME=DIR")
+    p.add_argument("--hide", action="append", default=[], metavar="GLOB")
+    p.add_argument("--isolate", action="store_true")
     p.add_argument("cmd", nargs=argparse.REMAINDER)
     a = p.parse_args()
     cmd = a.cmd[1:] if a.cmd[:1] == ["--"] else a.cmd
     if not cmd or not 1 <= a.seeds <= 20 or len(a.arm) > 2:
         p.error("a command, 1 to 20 seeds, and at most two arms")
     root = Path.cwd()
-    data = str((root / a.data).resolve())
+    inside = (root / a.data).resolve().is_relative_to(root.resolve())
+    keep = (root / a.data).resolve().relative_to(root.resolve()).as_posix() if inside else ""
+    walls = jail(root) if a.isolate else []
+    specs: list[tuple[str, Path | None]] = [
+        (n, root / r) for n, _, r in (s.partition("=") for s in a.arm)]
+    if len(specs) < 2:
+        specs.insert(0, ("head", None))
     arms: dict[str, dict[str, Any]] = {}
-    if len(a.arm) < 2:
-        arms["head"] = summary(run_arm(root, cmd, data, a.seeds, a.metric))
-    for spec in a.arm:
-        name, _, rel = spec.partition("=")
-        with tempfile.TemporaryDirectory() as tmp:
-            overlay(root, root / rel, Path(tmp))
-            arms[name] = summary(run_arm(Path(tmp), cmd, data, a.seeds, a.metric))
+    for name, arm in specs:
+        if arm is None and not (a.hide or a.isolate):
+            data = str((root / a.data).resolve())
+            arms[name] = summary(run_arm(root, cmd, data, a.seeds, a.metric, []))
+            continue
+        with tempfile.TemporaryDirectory(prefix="ar-arm-") as tmp:
+            overlay(root, arm, Path(tmp), a.hide, keep)
+            data = str(Path(tmp) / keep) if inside else str((root / a.data).resolve())
+            arms[name] = summary(run_arm(Path(tmp), cmd, data, a.seeds, a.metric, walls))
     out: dict[str, Any] = {"arms": arms}
     if len(arms) == 2:
         (first, x), (second, y) = arms.items()

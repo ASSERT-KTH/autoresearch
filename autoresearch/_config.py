@@ -54,6 +54,11 @@ class Config:
         return int(self.raw["run"].get(key, defaults[key]))
 
     @property
+    def run_sandbox(self) -> bool:
+        """Every run under bubblewrap, out of sight of the study and its held-out data."""
+        return bool(self.raw["run"].get("sandbox", True))
+
+    @property
     def run_seconds(self) -> int:
         return int(self.raw["budget"]["run_seconds"])
 

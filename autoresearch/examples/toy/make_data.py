@@ -1,4 +1,5 @@
-"""Writes the toy's data, each split from its own seed (none is derived from another).
+"""Writes the toy's data, each split from its own seed (none is derived from another); a
+held-out split from a random seed, so that no one can write it before it is drawn.
 
     python make_data.py                          # the explore split, once
     python make_data.py --holdout K --out PATH   # round K's held-out rows (data.holdout_command)
@@ -8,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import secrets
 from pathlib import Path
 
 import prepare
@@ -26,8 +28,8 @@ def main() -> None:
     a = p.parse_args()
     if a.holdout is None:
         write(Path("data", "val.jsonl"), 1)
-    else:
-        write(a.out, 1000 + a.holdout)
+    else:  # a seed no one knows beforehand: the agent can read and run this file
+        write(a.out, secrets.randbits(64))
 
 
 if __name__ == "__main__":

@@ -16,9 +16,10 @@ from .conftest import Make, git, train
 
 TWO_ROUNDS = [  # attempt n is item n-1; round 1 starts with a baseline at n = 3 (plateau = 1)
     {"write": {"train.py": train(DEGREE=3, EPOCHS=5)}},
-    {},
-    {},
+    {"write": {"train.py": train(DEGREE=0)}},
+    {"write": {"train.py": train(DEGREE=3, EPOCHS=5, LR=0.0)}},
     {"write": {"train.py": train(DEGREE=3, EPOCHS=60)}},
+    {"write": {"train.py": train(DEGREE=1, EPOCHS=1)}},  # a discard: the question stays open
 ]
 
 
@@ -149,3 +150,20 @@ def test_doctor_runs_one_agent_turn(make_study: Make, tmp_path: Path) -> None:
     found = _doctor.check(root)
     assert [f.rule for f in found] == ["doctor/agent-turn"]
     assert "exited 7: cannot write" in found[0].message
+
+
+def test_forever_stops_when_the_question_is_exhausted(make_study: Make) -> None:
+    root = make_study([{"write": {"train.py": train(DEGREE=3, EPOCHS=60)}}, {}, {}],
+                      **{"plateau = 8": "plateau = 2"})
+    said: list[str] = []
+    verdicts = forever(root, say=said.append)
+    assert [v.decision for v in verdicts] == ["GO"]  # what the round kept is confirmed first
+    assert said[-1] == "question exhausted: the agent changed nothing in 2 attempts in a row"
+    assert not (root / "data/holdout-1.jsonl").exists()  # no round started for nothing
+
+
+def test_forever_exhausted_without_keep(make_study: Make) -> None:
+    root = make_study([], **{"plateau = 8": "plateau = 2"})
+    said: list[str] = []
+    assert forever(root, say=said.append) == []
+    assert said[-1].startswith("question exhausted")

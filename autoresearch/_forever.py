@@ -2,7 +2,9 @@
 round's held-out data, report, publish, and start the next round on fresh held-out data.
 
 A round without a keep searches again (each `ar loop` stops at budget.plateau). The loop
-stops only when it cannot go on honestly: a single-round study whose held-out data is spent,
+stops only when it cannot go on honestly, or has nothing left to do: a question exhausted
+(the agent changed nothing in budget.plateau attempts in a row; exit 0, after confirming what
+the round kept), a single-round study whose held-out data is spent,
 a report that osaudit does not pass (exit 1: a human must look), or an agent that failed
 `_study.BROKEN` attempts in a row (exit 2: a broken installation, which no restart fixes).
 """
@@ -52,7 +54,14 @@ def forever(root: Path, rounds: int | None = None, agent: str | None = None,
         if _study.broken(lines):
             raise _study.StudyError(f"the agent failed {_study.BROKEN} attempts in a row, last: "
                                     f"{lines[-1]['reason']} (see `ar doctor`)")
-        if not _study.kept_this_round(_ledger.read(root)):
+        done = _study.exhausted(load(root), lines)
+        if done:
+            reason = (f"question exhausted: the agent changed nothing in {load(root).plateau} "
+                      "attempts in a row")
+        if not _study.kept_this_round(lines):
+            if done:
+                say(reason)
+                break
             continue
         v = _study.confirm(root)
         verdicts.append(v)
@@ -66,6 +75,9 @@ def forever(root: Path, rounds: int | None = None, agent: str | None = None,
         if not load(root).rounds:
             say(f"round {v.round} spent the held-out data, and data.confirm has no {{round}}: "
                 "stopping")
+            break
+        if done:
+            say(reason)
             break
         _study.next_round(root)
     return verdicts

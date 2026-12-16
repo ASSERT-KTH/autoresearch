@@ -38,6 +38,7 @@ from ._toml import dumps, front_matter
 EXPERIMENT = "autoresearch"
 AGENT_FAILED = "agent failed: "  # the reason of an attempt the agent itself could not make
 BROKEN = 3  # attempts in a row the agent itself failed: infrastructure, not research
+NO_CHANGE = "no change"  # the agent left the files as they were: it had nothing to try
 
 
 def confirm_results(k: int) -> str:
@@ -208,7 +209,7 @@ def _attempt(cfg: Config, root: Path, wt: Path, base: str, lines: list[dict[str,
         return "rejected", f"{AGENT_FAILED}{why}"
     commit = _git.commit_attempt(wt, cfg.mutable, f"ar: attempt {entry['n']}")
     if commit == base:
-        return "rejected", "no change"
+        return "rejected", NO_CHANGE
     entry["commit"], entry["patch_id"] = commit, _git.patch_id(root, base, commit)
     refusals = _gate.check(cfg, root, base, commit, lines) or _gate.guard(cfg, wt,
                                                                           cfg.run_seconds)
@@ -252,6 +253,13 @@ def loop(root: Path, iterations: int | None = None,
 def broken(lines: list[dict[str, Any]]) -> bool:
     tail = [x["reason"] for x in lines[-BROKEN:]]
     return len(tail) == BROKEN and all(r.startswith(AGENT_FAILED) for r in tail)
+
+
+def exhausted(cfg: Config, lines: list[dict[str, Any]]) -> bool:
+    """The agent changed nothing in budget.plateau attempts in a row of this round."""
+    tail = [x for x in _ledger.current(lines) if x["decision"] != "baseline"][-(cfg.plateau or 0):]
+    return bool(cfg.plateau) and len(tail) == cfg.plateau and all(
+        x["reason"] == NO_CHANGE for x in tail)
 
 
 def kept_this_round(lines: list[dict[str, Any]]) -> bool:

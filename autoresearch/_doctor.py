@@ -55,6 +55,15 @@ def check(root: Path) -> list[Finding]:
                            'data.confirm = "data/holdout-{round}.<ext>" and data.holdout_command '
                            "writing fresh data for {round} at {path}"))
     out += _run_probe(cfg.command, cfg.explore, cfg.metric, cfg.run_seconds, root)
+    if cfg.run_sandbox and not shutil.which("bwrap"):
+        out.append(Finding("doctor/sandbox", "bwrap (bubblewrap) not found: runs could read "
+                           "the held-out data", "install bubblewrap, or set run.sandbox = false"))
+    if (root / _run.COMPARE).exists() and not _run.isolates(root):
+        out.append(Finding("doctor/instrument", f"{_run.COMPARE} predates held-out isolation: "
+                           "an attempt's code can read every round's held-out data",
+                           "start a new study with `ar init` (the instrument is pinned)"))
+    if cfg.rounds and cfg.holdout_command:
+        out += _holdout_probe(cfg.holdout_command, root)
     agent = cfg.agent
     if agent["backend"] == "claude-code":
         binary = str(agent.get("binary", "claude"))
@@ -63,7 +72,8 @@ def check(root: Path) -> list[Finding]:
                                "install Claude Code, or set agent.binary"))
         else:
             out += _agent_probe(binary) or _agent_turn(cfg, root)
-        if agent.get("sandbox", True) and not shutil.which("bwrap"):
+        if agent.get("sandbox", True) and not shutil.which("bwrap") and not any(
+                f.rule == "doctor/sandbox" for f in out):
             out.append(Finding("doctor/sandbox", "bwrap (bubblewrap) not found",
                                "install bubblewrap, or set agent.sandbox = false"))
     out += _osaudit()
@@ -88,6 +98,28 @@ def _run_probe(command: list[str], data: str, metric: str, timeout: int,
             raise ValueError
     except (ValueError, KeyError, TypeError):
         return [Finding("doctor/run", f"{' '.join(argv)} printed no finite {metric!r}", fix)]
+    return []
+
+
+def _holdout_probe(command: list[str], root: Path) -> list[Finding]:
+    """Held-out data the agent could write itself is no held-out data: `data.holdout_command`
+    is frozen but readable, so two runs for the same round must not give the same bytes."""
+    fix = ("draw the held-out data from a seed no one can know beforehand (os.urandom, "
+           "secrets), or from observations made after the round starts")
+    outs = []
+    with tempfile.TemporaryDirectory(prefix="ar-doctor-") as tmp:
+        for i in (1, 2):
+            path = Path(tmp) / f"h{i}"
+            argv = [a.replace("{round}", "999").replace("{path}", str(path)) for a in command]
+            r = subprocess.run(argv, cwd=root, capture_output=True, text=True, check=False)
+            if r.returncode != 0 or not path.is_file():
+                tail = (r.stderr.strip().splitlines() or [""])[-1][:200]
+                return [Finding("doctor/holdout", f"{' '.join(argv)} wrote no {path.name}: "
+                                f"{tail}", "data.holdout_command must write {path}")]
+            outs.append(path.read_bytes())
+    if outs[0] == outs[1]:
+        return [Finding("doctor/holdout", "data.holdout_command writes the same data twice: "
+                        "the agent can run it and see every round's held-out data", fix)]
     return []
 
 

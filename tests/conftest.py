@@ -42,6 +42,8 @@ def make_study(tmp_path: Path) -> Make:
         for old, new in config.items():
             assert old in text, old
             text = text.replace(old, new)
+        if not shutil.which("bwrap"):  # CI runners: runs unsandboxed (test_leaks needs bwrap)
+            text = text.replace("[run]\n", "[run]\nsandbox = false\n", 1)
         (root / "autoresearch.toml").write_text(text)
         git(root, "init", "-q", "-b", "main")
         git(root, "config", "user.name", "test")

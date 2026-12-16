@@ -5,7 +5,7 @@ An unattended research loop driven by code and structured data, whose every resu
 A coding agent proposes a change; `ar` commits it, refuses it if it touches anything but the declared mutable files, runs it through `osaudit run` under a time budget, keeps it if it beats the best by more than the measured noise, and records it in a ledger whatever the outcome.
 The search is exploratory: it spends its data.
 Each round ends with a claim: a pre-registration that `ar` writes and runs once, on held-out data that no run has read, and that osaudit proves, from the repository alone, was fixed before its data was seen.
-Then the next round starts, on fresh held-out data. `ar forever` never stops by itself.
+Then the next round starts, on fresh held-out data. `ar forever` stops by itself only when the question is exhausted: the agent changed nothing in `budget.plateau` attempts in a row (exit 0, after confirming what the round kept).
 
 There is no skill, no prompt file and no hand-written Markdown: the objective and the walls are `autoresearch.toml`, every file `ar` writes names its JSON Schema ([assert-research-agent/schemas](https://github.com/ASSERT-KTH/assert-research-agent/tree/main/schemas)), and every rule is a refusal in code (knowledge as code, arXiv:2610.27693).
 
@@ -63,6 +63,7 @@ command = ["python", "experiments/eval.py", "--seed", "{seed}", "{data}"]
 seeds_per_attempt = 1
 noise_seeds = 5
 confirm_seeds = 10
+sandbox = true              # every run under bubblewrap, out of sight of the held-out data
 
 [budget]
 run_seconds = 120
@@ -86,6 +87,7 @@ alpha = 0.05
 ```
 
 The held-out data must be new observations: never derived from data a run has read, or osaudit refuses the confirmation (`study/data-reused`, `study/derived-undeclared`).
+No one may be able to write them before they are drawn: the agent can read and run `data.holdout_command` (it is frozen, not hidden), so `ar doctor` runs it twice and refuses a command that writes the same data twice (`doctor/holdout`). The toy draws its seed from `secrets`.
 Without `{round}` in `data.confirm` the study has one round, and `ar forever` stops once its held-out data is spent.
 
 ## Commands
@@ -98,7 +100,7 @@ Without `{round}` in `data.confirm` the study has one round, and `ar forever` st
     ar confirm       pre-register and run the round's best vs its baseline on its held-out data
     ar report        results/search.json, ar/experiment.toml, REPORT.md; then osaudit
     ar next          the next round: fresh held-out data, a new baseline
-    ar forever       loop, confirm, report, push, next, without end (--rounds N, --attempts N)
+    ar forever       loop, confirm, report, push, next, until the question is exhausted (--rounds N, --attempts N)
     ar service       install | print | status | uninstall
 
 One line per attempt (`attempt 2: discard -0.954731 (delta -0.942216 vs threshold 0.0104527)`), `--json` for objects, nothing when there is nothing to say.
@@ -106,8 +108,8 @@ Exit status: 0 done, 1 refused (a finding; the service is not restarted), 2 cann
 
 ## What happens
 
-- `ar init` copies the instrument `experiments/ar_compare.py` (runs the command over seeds and arms, prints JSON, standard library only) and `experiments/ar_search.py` into the study, writes `osaudit.toml`, the exploration log `explore/<date>-autoresearch.md` and a report stub, commits, and measures round 0's baseline over `noise_seeds` seeds. A round's keep threshold is the larger of `min_delta` and twice the standard error of an attempt.
-- `ar step` takes the head of `ideas/queue.toml`, builds the agent's payload from the configuration, the ledger and the idea (JSON; the prompt is that payload behind a header derived from it), and lets the agent edit a fresh worktree. `ar` commits the tracked changes and the new files under `surface.mutable` (other new files, the agent's byproducts, are left out). It refuses the attempt (`rejected`) if it changes a file outside `surface.mutable` or an `ar`-owned file, adds a symlink, repeats an earlier diff, or fails the guard. Otherwise it runs `osaudit run --explore` with the instrument and keeps the commit (fast-forward) iff it beats the best by the threshold. The attempt's commit stays under `refs/ar/attempts/<n>`. Its `[[attempts]]` table in `ar/ledger.toml` ([ledger-v1](autoresearch/schemas/ledger-v1.json)) records `keep`, `discard`, `rejected`, `crash` or `timeout`, with the reason. Ideas in the agent's reply become `ideas/<id>.toml` ([idea-v1](autoresearch/schemas/idea-v1.json)) and join the queue.
+- `ar init` copies the instrument `experiments/ar_compare.py` (runs the command over seeds and arms, each run on a copy of the tree without other rounds' held-out data and, with `run.sandbox`, under bubblewrap with the study, its repository and `/tmp` out of sight; prints JSON, standard library only) and `experiments/ar_search.py` into the study, writes `osaudit.toml`, the exploration log `explore/<date>-autoresearch.md` and a report stub, commits, and measures round 0's baseline over `noise_seeds` seeds. A round's keep threshold is the larger of `min_delta` and twice the standard error of an attempt.
+- `ar step` takes the head of `ideas/queue.toml`, builds the agent's payload from the configuration, the ledger and the idea (JSON; the prompt is that payload behind a header derived from it), and lets the agent edit its workspace (see Coding agents). `ar` copies the edits into a fresh worktree of the study and commits the tracked changes and the new files under `surface.mutable` (other new files, the agent's byproducts, are left out). It refuses the attempt (`rejected`) if it changes a file outside `surface.mutable` or an `ar`-owned file, adds a symlink, repeats an earlier diff, or fails the guard. Otherwise it runs `osaudit run --explore` with the instrument and keeps the commit (fast-forward) iff it beats the best by the threshold. The attempt's commit stays under `refs/ar/attempts/<n>`. Its `[[attempts]]` table in `ar/ledger.toml` ([ledger-v1](autoresearch/schemas/ledger-v1.json)) records `keep`, `discard`, `rejected`, `crash` or `timeout`, with the reason. Ideas in the agent's reply become `ideas/<id>.toml` ([idea-v1](autoresearch/schemas/idea-v1.json)) and join the queue.
 - `ar confirm` (round k) snapshots the round's best and its baseline as `arms/r<k>-best/` and `arms/r<k>-baseline/`, and writes `prereg/<date>-autoresearch-r<k>.md` (hypothesis, data, statistic, alpha, m = 1, go/stop/disaster). It checks the registration with `osaudit run --prereg --dry-run`; if osaudit refuses, nothing is committed. It then commits the registration and runs the two arms, paired by seed, on `data.confirm` for round k: a one-sided exact sign-flip test, GO iff p < alpha and the mean difference is positive. The result depends on the snapshots, not on the model as it is now, so it stays fresh in later rounds.
 - `ar report` summarizes the ledger in `results/search.json`, writes `ar/experiment.toml` ([experiment-v1](autoresearch/schemas/experiment-v1.json), one verdict per round) and `REPORT.md`, whose every number is a results value, and runs `osaudit`.
 - `ar next` writes round k+1's held-out data with `data.holdout_command`, adds it to the exploration log's `holdout`, commits it, and measures the new baseline.
@@ -123,7 +125,8 @@ A backend implements `run(worktree, payload, timeout) -> AgentRun` and registers
 
 - Training data that every attempt reads is spent like the explore data, so it cannot be an input of a confirmation; in the toy, the training rows are generated in code by the frozen `prepare.py`.
 - An arm is its mutable files laid over the current tree: a file the search added stays in both arms.
-- A round without a keep searches again, at the agent's cost: bound it with `--attempts` or stop the service.
+- A round without a keep searches again, at the agent's cost, until the agent changes nothing `budget.plateau` times in a row: bound it with `--attempts` or stop the service.
+- At confirmation, the arms' code runs in the same process as the evaluation, which reads the round's held-out data: code that reads its own evaluation data (its arguments, the evaluator's memory) cannot be walled off, only caught by reading the kept diffs (`git log refs/ar/attempts`). Every other held-out file is out of its sight, and no run during the search sees any.
 
 ## License
 
