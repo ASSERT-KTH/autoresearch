@@ -74,7 +74,7 @@ Exit status: 0 done, 1 refused (a finding, nothing to confirm), 2 cannot run (co
 
 A backend implements `run(worktree, payload, timeout) -> AgentRun` and registers a name (`autoresearch/_agents/`).
 
-- `claude-code`: `claude -p PROMPT --output-format json --dangerously-skip-permissions`, in the worktree. Under bubblewrap (`agent.sandbox`, default true) the filesystem is read-only but the worktree and the agent's state directories (`~/.claude`, `~/.cache`, ...), `/tmp` is empty, the held-out data is an empty file and the study's `.git` an empty directory: the agent can edit nothing but its worktree, and cannot read the confirmation data. The network stays up, for the API. Transcripts go to `$XDG_STATE_HOME/autoresearch/<study>/`.
+- `claude-code`: `claude -p PROMPT --output-format json --dangerously-skip-permissions`, in the worktree. Under bubblewrap (`agent.sandbox`, default true) the filesystem is read-only but the worktree and the agent's state directories (`~/.claude`, `~/.cache`, ...), `/tmp` is empty, the held-out data is an empty file, the study's `.git` an empty directory, and no Python bytecode is written (a stale `.pyc` once made a live agent read three edits as one score): the agent can edit nothing but its worktree, and cannot read the confirmation data. The network stays up, for the API. Transcripts go to `$XDG_STATE_HOME/autoresearch/<study>/`.
 - `scripted`: replays a JSON list of edits (`agent.args = ["script.json"]`), for tests and dry runs.
 
 ## Limits

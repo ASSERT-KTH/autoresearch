@@ -131,6 +131,8 @@ def test_sandbox_argv_paths_are_absolute(make_study: Make, tmp_path: Path,
     binds = [argv[i + 2] for i, a in enumerate(argv) if a in ("--bind", "--ro-bind")]
     assert all(Path(b).is_absolute() for b in binds)
     assert str(wt / "data" / "test.jsonl") in binds
+    i = argv.index("--setenv")
+    assert argv[i + 1:i + 3] == ["PYTHONDONTWRITEBYTECODE", "1"]
 
 
 def test_last_json_object() -> None:

@@ -46,6 +46,9 @@ def sandbox(worktree: Path, hidden: list[Path], masked: list[Path], home: Path) 
     for m in masked:
         if visible(m):
             argv += ["--tmpfs", str(m)]
+    # A .pyc cached from a same-size edit in the same second is stale: a live agent measured
+    # three different edits as one score. No bytecode is written in the sandbox.
+    argv += ["--setenv", "PYTHONDONTWRITEBYTECODE", "1"]
     return [*argv, "--die-with-parent", "--chdir", str(worktree), "--"]
 
 
