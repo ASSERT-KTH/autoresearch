@@ -35,6 +35,8 @@ from ._schema import url, validate
 from ._toml import dumps, front_matter
 
 EXPERIMENT = "autoresearch"
+AGENT_FAILED = "agent failed: "  # the reason of an attempt the agent itself could not make
+BROKEN = 3  # attempts in a row the agent itself failed: infrastructure, not research
 
 
 def confirm_results(k: int) -> str:
@@ -199,7 +201,7 @@ def step(root: Path, agent: str | None = None) -> dict[str, Any]:
 def _attempt(cfg: Config, root: Path, wt: Path, base: str, lines: list[dict[str, Any]],
              entry: dict[str, Any], ran: bool, why: str) -> tuple[str, str]:
     if not ran:
-        return "rejected", why
+        return "rejected", f"{AGENT_FAILED}{why}"
     commit = _git.commit_attempt(wt, cfg.mutable, f"ar: attempt {entry['n']}")
     if commit == base:
         return "rejected", "no change"
@@ -228,8 +230,9 @@ def _attempt(cfg: Config, root: Path, wt: Path, base: str, lines: list[dict[str,
 
 def loop(root: Path, iterations: int | None = None,
          agent: str | None = None) -> list[dict[str, Any]]:
-    """Attempts until `iterations`, or budget.plateau attempts of this loop in a row without a
-    keep: each call searches afresh, so `ar forever` can always call it again."""
+    """Attempts until `iterations`, budget.plateau attempts of this loop in a row without a
+    keep (each call searches afresh, so `ar forever` can always call it again), or BROKEN
+    attempts in a row the agent itself failed."""
     cfg = load(root)
     out: list[dict[str, Any]] = []
     for _ in range(iterations or cfg.iterations):
@@ -237,7 +240,14 @@ def loop(root: Path, iterations: int | None = None,
         tail = [x["decision"] for x in out][-(cfg.plateau or len(out) + 1):]
         if cfg.plateau and len(tail) == cfg.plateau and "keep" not in tail:
             break
+        if broken(out):
+            break
     return out
+
+
+def broken(lines: list[dict[str, Any]]) -> bool:
+    tail = [x["reason"] for x in lines[-BROKEN:]]
+    return len(tail) == BROKEN and all(r.startswith(AGENT_FAILED) for r in tail)
 
 
 def kept_this_round(lines: list[dict[str, Any]]) -> bool:

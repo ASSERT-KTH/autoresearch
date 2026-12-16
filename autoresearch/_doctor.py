@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import _git, _run
+from ._agents._claude_code import agent_env
 from ._config import ConfigError, load
 
 OSAUDIT_MIN = (0, 8, 2)
@@ -56,9 +57,11 @@ def check(root: Path) -> list[Finding]:
     agent = cfg.agent
     if agent["backend"] == "claude-code":
         binary = str(agent.get("binary", "claude"))
-        if not (shutil.which(binary) or Path(binary).is_file()):
+        if not (shutil.which(binary, path=agent_env()["PATH"]) or Path(binary).is_file()):
             out.append(Finding("doctor/agent", f"{binary} not found",
                                "install Claude Code, or set agent.binary"))
+        else:
+            out += _agent_probe(binary)
         if agent.get("sandbox", True) and not shutil.which("bwrap"):
             out.append(Finding("doctor/sandbox", "bwrap (bubblewrap) not found",
                                "install bubblewrap, or set agent.sandbox = false"))
@@ -84,6 +87,21 @@ def _run_probe(command: list[str], data: str, metric: str, timeout: int,
             raise ValueError
     except (ValueError, KeyError, TypeError):
         return [Finding("doctor/run", f"{' '.join(argv)} printed no finite {metric!r}", fix)]
+    return []
+
+
+def _agent_probe(binary: str) -> list[Finding]:
+    """`claude --version` in the environment the agent gets: a wrapper that cannot start
+    fails here, not on every attempt."""
+    fix = "set agent.binary to the Claude Code executable itself"
+    try:
+        r = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=60,
+                           check=False, env=agent_env(), stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return [Finding("doctor/agent", f"{binary} --version: {e}", fix)]
+    if r.returncode != 0:
+        tail = ((r.stderr or r.stdout).strip().splitlines() or [""])[-1][:200]
+        return [Finding("doctor/agent", f"{binary} --version exited {r.returncode}: {tail}", fix)]
     return []
 
 

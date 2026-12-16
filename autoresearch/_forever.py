@@ -3,7 +3,8 @@ round's held-out data, report, publish, and start the next round on fresh held-o
 
 A round without a keep searches again (each `ar loop` stops at budget.plateau). The loop
 stops only when it cannot go on honestly: a single-round study whose held-out data is spent,
-or a report that osaudit does not pass (exit 1: a human must look).
+a report that osaudit does not pass (exit 1: a human must look), or an agent that failed
+`_study.BROKEN` attempts in a row (exit 2: a broken installation, which no restart fixes).
 """
 
 from __future__ import annotations
@@ -47,6 +48,10 @@ def forever(root: Path, rounds: int | None = None, agent: str | None = None,
                              agent=agent):
             made += 1
             say(_line(x))
+        lines = _ledger.read(root)
+        if _study.broken(lines):
+            raise _study.StudyError(f"the agent failed {_study.BROKEN} attempts in a row, last: "
+                                    f"{lines[-1]['reason']} (see `ar doctor`)")
         if not _study.kept_this_round(_ledger.read(root)):
             continue
         v = _study.confirm(root)

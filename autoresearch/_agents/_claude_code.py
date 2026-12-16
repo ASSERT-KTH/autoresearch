@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,16 @@ from .._config import Config
 from . import AgentRun, _payload, last_json_object, register
 
 STATE = (".claude", ".claude.json", ".cache", ".config", ".local/state", ".local/share", ".npm")
+
+
+def agent_env() -> dict[str, str]:
+    """`ar`'s environment without its own virtualenv: a `claude` that is a Python script (or
+    runs one) must find its own interpreter first on PATH, not `ar`'s (uvx, uv tool, venvs)."""
+    own = {str(Path(sys.executable).parent), str(Path(sys.prefix) / "bin")}
+    env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "PYTHONHOME")}
+    env["PATH"] = os.pathsep.join(p for p in env.get("PATH", "").split(os.pathsep)
+                                  if p not in own)
+    return env
 
 
 def transcripts_dir(study: Path) -> Path:
@@ -79,7 +90,8 @@ class ClaudeCode:
         transcript = out_dir / f"attempt-{payload['attempt']}.json"
         try:
             r = subprocess.run(argv, cwd=worktree, capture_output=True, text=True,
-                               timeout=timeout, check=False, stdin=subprocess.DEVNULL)
+                               timeout=timeout, check=False, stdin=subprocess.DEVNULL,
+                               env=agent_env())
         except subprocess.TimeoutExpired:
             return AgentRun(False, f"agent over {timeout} s", transcript=None)
         except OSError as e:

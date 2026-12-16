@@ -111,3 +111,30 @@ def test_new_toy_is_ready(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     git(root, "commit", "-qam", "test binary")
     assert [f.line() for f in _doctor.check(root)] == []
     assert json.loads((root / "data/val.jsonl").read_text().splitlines()[0])["x"]
+
+
+def test_forever_stops_on_a_broken_agent(make_study: Make) -> None:
+    root = make_study(**{'backend = "scripted"': 'backend = "claude-code"\nbinary = "/bin/false"\n'
+                                                 "sandbox = false"})
+    said: list[str] = []
+    with pytest.raises(_study.StudyError, match="failed 3 attempts in a row"):
+        forever(root, say=said.append)
+    assert len(said) == 3 and all("agent failed: claude exited 1" in s for s in said)
+
+
+def test_doctor_probes_the_agent(make_study: Make) -> None:
+    root = make_study(**{'backend = "scripted"': 'backend = "claude-code"\nbinary = "/bin/false"\n'
+                                                 "sandbox = false"})
+    found = _doctor.check(root)
+    assert [f.rule for f in found] == ["doctor/agent"] and "exited 1" in found[0].message
+
+
+def test_agent_env_drops_own_venv(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+
+    from autoresearch._agents._claude_code import agent_env
+    own = str(Path(sys.executable).parent)
+    monkeypatch.setenv("PATH", f"{own}:/usr/bin")
+    monkeypatch.setenv("VIRTUAL_ENV", "/x")
+    env = agent_env()
+    assert env["PATH"] == "/usr/bin" and "VIRTUAL_ENV" not in env
