@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from autoresearch import _ledger, _study
+from autoresearch._config import ConfigError
 from autoresearch._report import report
 from autoresearch._run import osaudit
 
@@ -116,9 +117,12 @@ def test_full_study_ends_with_silent_osaudit(make_study: Make,
     assert code == 0
     findings = json.loads(audit(root, "study", "--json").stdout)
     assert findings == []
-    confirm = json.loads((root / "results" / "confirm.json").read_text())
+    confirm = json.loads((root / "results" / "confirm-r0.json").read_text())
     assert confirm["provenance"]["mode"] == "confirmatory"
-    assert "DEGREE = 1" in (root / "arms" / "baseline" / "train.py").read_text()
+    assert "DEGREE = 1" in (root / "arms" / "r0-baseline" / "train.py").read_text()
+    assert "DEGREE = 3" in (root / "arms" / "r0-best" / "train.py").read_text()
+    assert "[[numbers.derive]]" not in (root / "osaudit.toml").read_text()  # signs are read
+    assert "-0.0" in (root / "REPORT.md").read_text()
     r = subprocess.run([sys.executable, "-m", "autoresearch", "report"], cwd=root,
                        capture_output=True, text=True, check=False)
     assert (r.returncode, r.stdout) == (0, "")
@@ -132,19 +136,23 @@ def test_confirm_refuses_without_keep(make_study: Make) -> None:
         _study.confirm(root)
 
 
+def test_config_refuses_explore_equal_to_holdout(make_study: Make) -> None:
+    root = make_study(**{'explore = "data/val.jsonl"': 'explore = "data/holdout-0.jsonl"'})
+    with pytest.raises(ConfigError, match="same file"):
+        _study.init(root)
+
+
 def test_confirm_refused_when_holdout_was_explored(make_study: Make,
                                                     script3: list[dict[str, Any]]) -> None:
-    """The negative case: the search read the confirmation data, so osaudit refuses it."""
-    root = make_study(script3[:1], **{
-        'explore = "data/val.jsonl"': 'explore = "data/test.jsonl"',
-        'confirm = "data/test.jsonl"': 'confirm = "data/val.jsonl"'})
+    """The negative case: the search read the round's held-out data, so osaudit refuses it."""
+    root = make_study(script3[:1])
     _study.init(root)
     _study.loop(root, iterations=1)
     log = _study.log_path(root)
-    text = (root / log).read_text().replace('data_seen = ["data/test.jsonl"]',
-                                            'data_seen = ["data/test.jsonl", "data/val.jsonl"]')
+    seen = 'data_seen = ["data/val.jsonl", "data/holdout-0.jsonl"]'
+    text = (root / log).read_text().replace('data_seen = ["data/val.jsonl"]', seen)
     (root / log).write_text(text)
-    git(root, "commit", "-qam", "the search also looked at val")
+    git(root, "commit", "-qam", "the search also looked at the held-out data")
     head = git(root, "rev-parse", "HEAD")
     with pytest.raises(_study.Refused, match="data-reused"):
         _study.confirm(root)

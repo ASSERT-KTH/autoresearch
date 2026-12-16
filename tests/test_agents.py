@@ -32,7 +32,7 @@ try:
     probe["outside"] = "written"
 except OSError:
     probe["outside"] = "refused"
-probe["holdout"] = pathlib.Path("data/test.jsonl").read_text()
+probe["holdout"] = pathlib.Path("data/holdout-0.jsonl").read_text()
 g = os.environ["FAKE_STUDY_GIT"]
 probe["study_git"] = sorted(os.listdir(g)) if os.path.isdir(g) else None
 log.write_text(json.dumps(probe))
@@ -121,7 +121,7 @@ def test_sandbox_argv_paths_are_absolute(make_study: Make, tmp_path: Path,
     wt = Path.home() / ".cache" / "autoresearch-tests" / tmp_path.name / "wt"
     wt.mkdir(parents=True)
     (wt / "data").mkdir()
-    (wt / "data" / "test.jsonl").write_text("x")
+    (wt / "data" / "holdout-0.jsonl").write_text("x")
     try:
         argv = ClaudeCode(load(Path("."))).argv(wt, "hi")
     finally:
@@ -130,7 +130,7 @@ def test_sandbox_argv_paths_are_absolute(make_study: Make, tmp_path: Path,
     assert argv[argv.index("--chdir") + 1] == str(wt)
     binds = [argv[i + 2] for i, a in enumerate(argv) if a in ("--bind", "--ro-bind")]
     assert all(Path(b).is_absolute() for b in binds)
-    assert str(wt / "data" / "test.jsonl") in binds
+    assert str(wt / "data" / "holdout-0.jsonl") in binds
     i = argv.index("--setenv")
     assert argv[i + 1:i + 3] == ["PYTHONDONTWRITEBYTECODE", "1"]
 
@@ -147,7 +147,7 @@ def test_payload_is_built_from_state_only(make_study: Make) -> None:
                                     "idea": None, "reason": "r", "at": "t"}]
     p = build(cfg, 1, lines, None, -0.2, 0.01)
     assert p["editable"] == ["train.py"] and p["measure"]["data"] == "data/val.jsonl"
-    assert "data/test.jsonl" not in json.dumps(p)
+    assert "data/holdout-0.jsonl" not in json.dumps(p)
     text = prompt(p)
     assert text.startswith("Automated research loop, attempt 1.")
     assert json.loads(text[text.index("{"):]) == p

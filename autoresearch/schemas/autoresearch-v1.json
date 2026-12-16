@@ -5,75 +5,224 @@
   "description": "Read by `ar` (https://github.com/ASSERT-KTH/autoresearch). Everything the loop needs to know is here; no instruction is written in prose.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "objective", "surface", "run", "budget", "data", "agent"],
+  "required": [
+    "schema",
+    "objective",
+    "surface",
+    "run",
+    "budget",
+    "data",
+    "agent"
+  ],
   "properties": {
-    "schema": {"const": "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/autoresearch-v1.json"},
+    "schema": {
+      "const": "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/autoresearch-v1.json"
+    },
     "objective": {
-      "type": "object", "additionalProperties": false,
-      "required": ["metric", "direction", "min_delta"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "metric",
+        "direction",
+        "min_delta"
+      ],
       "properties": {
-        "metric": {"type": "string", "minLength": 1, "description": "Key of the JSON object the run command prints."},
-        "direction": {"enum": ["max", "min"]},
-        "min_delta": {"type": "number", "minimum": 0, "description": "Smallest gain worth keeping; the keep threshold is the larger of this and twice the noise floor's standard error."}
+        "metric": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Key of the JSON object the run command prints."
+        },
+        "direction": {
+          "enum": [
+            "max",
+            "min"
+          ]
+        },
+        "min_delta": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Smallest gain worth keeping; the keep threshold is the larger of this and twice the noise floor's standard error."
+        }
       }
     },
     "surface": {
-      "type": "object", "additionalProperties": false,
-      "required": ["mutable", "frozen"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mutable",
+        "frozen"
+      ],
       "properties": {
-        "mutable": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "description": "Globs: the only files an attempt may change."},
-        "frozen": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Globs: files whose sha256 `ar init` pins; an attempt that changes one is rejected."}
+        "mutable": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Globs: the only files an attempt may change."
+        },
+        "frozen": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Globs: files whose sha256 `ar init` pins; an attempt that changes one is rejected."
+        }
       }
     },
     "run": {
-      "type": "object", "additionalProperties": false,
-      "required": ["command"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command"
+      ],
       "properties": {
-        "command": {"type": "array", "minItems": 1, "items": {"type": "string"}, "description": "argv of one evaluation; {seed} and {data} are substituted. Prints a JSON object holding objective.metric."},
-        "seeds_per_attempt": {"type": "integer", "minimum": 1, "maximum": 20, "default": 1},
-        "noise_seeds": {"type": "integer", "minimum": 2, "maximum": 20, "default": 5},
-        "confirm_seeds": {"type": "integer", "minimum": 5, "maximum": 20, "default": 10}
+        "command": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "description": "argv of one evaluation; {seed} and {data} are substituted. Prints a JSON object holding objective.metric."
+        },
+        "seeds_per_attempt": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "default": 1
+        },
+        "noise_seeds": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 20,
+          "default": 5
+        },
+        "confirm_seeds": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 20,
+          "default": 10
+        }
       }
     },
     "budget": {
-      "type": "object", "additionalProperties": false,
-      "required": ["run_seconds", "iterations"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run_seconds",
+        "iterations"
+      ],
       "properties": {
-        "run_seconds": {"type": "integer", "minimum": 1, "description": "Wall-clock limit of one attempt's run; over it the attempt is `timeout`."},
-        "iterations": {"type": "integer", "minimum": 1, "description": "Attempts made by one `ar loop`."},
-        "plateau": {"type": "integer", "minimum": 1, "description": "`ar loop` stops after this many attempts in a row without a keep."}
+        "run_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Wall-clock limit of one attempt's run; over it the attempt is `timeout`."
+        },
+        "iterations": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Attempts made by one `ar loop`."
+        },
+        "plateau": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "`ar loop` stops after this many attempts in a row without a keep."
+        }
       }
     },
     "data": {
-      "type": "object", "additionalProperties": false,
-      "required": ["explore", "confirm"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "explore",
+        "confirm"
+      ],
       "properties": {
-        "explore": {"type": "string", "minLength": 1, "description": "The data every attempt is measured on; spent by the search."},
-        "confirm": {"type": "string", "minLength": 1, "description": "Held out: an input of the confirmatory run only."}
+        "explore": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The data every attempt is measured on; spent by the search."
+        },
+        "confirm": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Held out: an input of the confirmatory run only. With `{round}` (data/holdout-{round}.jsonl), every round gets its own, written by holdout_command, so `ar forever` can confirm again and again; without it the study has one round."
+        },
+        "holdout_command": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "description": "argv that writes the held-out data of a round, run by `ar` in the study root; {round} and {path} are substituted. Mandatory when data.confirm holds {round}. The data must be new: never derived from data a run has read."
+        }
       }
     },
     "agent": {
-      "type": "object", "additionalProperties": false,
-      "required": ["backend"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "backend"
+      ],
       "properties": {
-        "backend": {"type": "string", "minLength": 1, "description": "A coding-agent backend of `ar` (claude-code, scripted)."},
-        "binary": {"type": "string", "minLength": 1, "description": "The backend's executable, when not the default."},
-        "args": {"type": "array", "items": {"type": "string"}, "description": "Passed through to the backend's command line."},
-        "timeout_seconds": {"type": "integer", "minimum": 1, "default": 900},
-        "sandbox": {"type": "boolean", "default": true, "description": "Run the agent under bubblewrap, writes confined to its worktree."}
+        "backend": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A coding-agent backend of `ar` (claude-code, scripted)."
+        },
+        "binary": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The backend's executable, when not the default."
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Passed through to the backend's command line."
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 900
+        },
+        "sandbox": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run the agent under bubblewrap, writes confined to its worktree."
+        }
       }
     },
     "guard": {
-      "type": "object", "additionalProperties": false,
-      "required": ["command"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command"
+      ],
       "properties": {
-        "command": {"type": "array", "minItems": 1, "items": {"type": "string"}, "description": "argv that must exit 0 in an attempt's worktree (the target's tests), else the attempt is rejected."}
+        "command": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "description": "argv that must exit 0 in an attempt's worktree (the target's tests), else the attempt is rejected."
+        }
       }
     },
     "confirm": {
-      "type": "object", "additionalProperties": false,
+      "type": "object",
+      "additionalProperties": false,
       "properties": {
-        "alpha": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "default": 0.05}
+        "alpha": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "exclusiveMaximum": 1,
+          "default": 0.05
+        }
       }
     }
   }

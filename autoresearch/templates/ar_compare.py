@@ -1,15 +1,17 @@
-"""Run the study's command over seeds, for the working tree and for other arms; print JSON.
+"""Run the study's command over seeds, for the working tree or for snapshot arms; print JSON.
 
 Written into a study's `experiments/` by `ar init` and pinned there: it is the instrument of
 every autoresearch run (noise floor, attempts, confirmation), so `osaudit run` records it.
 
     python experiments/ar_compare.py --data D --seeds N --metric M --direction max|min \
-        [--arm NAME=DIR] -- CMD... ({seed} and {data} in CMD are substituted)
+        [--arm NAME=DIR [--arm NAME=DIR]] -- CMD... ({seed} and {data} are substituted)
 
-The working tree is the arm "head". An extra arm runs on a copy of the tree with DIR's files
-laid over it. Output: {"arms": {NAME: {"scores": [...], "mean", "sd", "n"}}} and, with an extra
-arm, "comparison": paired per-seed differences (positive: head better), their mean, and the
-one-sided exact sign-flip permutation p-value. Standard library only.
+An arm runs on a copy of the tree with DIR's files laid over it; with fewer than two arms the
+working tree itself is the arm "head". Two arms that are both snapshots make a result that
+holds whatever the working tree becomes. Output: {"arms": {NAME: {"scores", "mean", "sd",
+"n"}}} and, with two arms, "comparison": the paired per-seed differences (positive: the first
+arm better), their mean, and the one-sided exact sign-flip permutation p-value. Standard
+library only.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 SKIP = {".git", "ar", "results", "arms", "__pycache__", ".venv"}
 
@@ -44,7 +47,7 @@ def run_arm(cwd: Path, cmd: list[str], data: str, seeds: int, metric: str) -> li
     return scores
 
 
-def summary(scores: list[float]) -> dict[str, object]:
+def summary(scores: list[float]) -> dict[str, Any]:
     n = len(scores)
     mean = sum(scores) / n
     sd = math.sqrt(sum((s - mean) ** 2 for s in scores) / (n - 1)) if n > 1 else 0.0
@@ -84,22 +87,25 @@ def main() -> None:
     p.add_argument("cmd", nargs=argparse.REMAINDER)
     a = p.parse_args()
     cmd = a.cmd[1:] if a.cmd[:1] == ["--"] else a.cmd
-    if not cmd or a.seeds < 1 or len(a.arm) > 1 or a.seeds > 20:
-        p.error("a command, 1 to 20 seeds, and at most one extra arm")
+    if not cmd or not 1 <= a.seeds <= 20 or len(a.arm) > 2:
+        p.error("a command, 1 to 20 seeds, and at most two arms")
     root = Path.cwd()
     data = str((root / a.data).resolve())
-    arms = {"head": summary(run_arm(root, cmd, data, a.seeds, a.metric))}
-    out: dict[str, object] = {"arms": arms}
+    arms: dict[str, dict[str, Any]] = {}
+    if len(a.arm) < 2:
+        arms["head"] = summary(run_arm(root, cmd, data, a.seeds, a.metric))
     for spec in a.arm:
         name, _, rel = spec.partition("=")
         with tempfile.TemporaryDirectory() as tmp:
             overlay(root, root / rel, Path(tmp))
             arms[name] = summary(run_arm(Path(tmp), cmd, data, a.seeds, a.metric))
+    out: dict[str, Any] = {"arms": arms}
+    if len(arms) == 2:
+        (first, x), (second, y) = arms.items()
         sign = 1 if a.direction == "max" else -1
-        diffs = [sign * (h - o) for h, o in
-                 zip(arms["head"]["scores"], arms[name]["scores"], strict=True)]  # type: ignore[call-overload]
-        out["comparison"] = {"against": name, "n": len(diffs), "diff_mean": sum(diffs) / len(diffs),
-                             "p_value": sign_flip_p(diffs)}
+        diffs = [sign * (h - o) for h, o in zip(x["scores"], y["scores"], strict=True)]
+        out["comparison"] = {"arm": first, "against": second, "n": len(diffs),
+                             "diff_mean": sum(diffs) / len(diffs), "p_value": sign_flip_p(diffs)}
     print(json.dumps(out))
 
 

@@ -1,0 +1,100 @@
+"""`ar doctor`: is this repository ready to run `ar forever` unattended? One finding per
+problem, each with its fix; nothing when ready. An agent setting a study up fixes findings
+until the doctor is silent.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import shutil
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import _git, _run
+from ._config import ConfigError, load
+
+OSAUDIT_MIN = (0, 8, 2)
+SCHEMA = "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/autoresearch-v1.json"
+
+
+@dataclass
+class Finding:
+    rule: str
+    message: str
+    fix: str
+
+    def line(self) -> str:
+        return f"{self.rule}: {self.message} (fix: {self.fix})"
+
+
+def check(root: Path) -> list[Finding]:
+    out: list[Finding] = []
+    if _git.git(root, "rev-parse", "--show-toplevel", check=False).strip() == "":
+        return [Finding("doctor/git", f"{root} is not a git repository",
+                        "git init && git add -A && git commit -m 'study'")]
+    try:
+        cfg = load(root)
+    except ConfigError as e:
+        return [Finding("doctor/config", str(e),
+                        f"write autoresearch.toml, schema {SCHEMA} (example: `ar new toy DIR`)")]
+    if dirty := _git.dirty(root):
+        out.append(Finding("doctor/dirty", f"uncommitted: {', '.join(dirty[:5])}",
+                           "commit or remove them: `ar` commits on top of a clean tree"))
+    tracked = set(_git.ls_files(root, "HEAD")) if _git.git(root, "rev-parse", "-q", "--verify",
+                                                           "HEAD", check=False) else set()
+    for d in (cfg.explore, *([] if cfg.rounds else [cfg.confirm])):
+        if d not in tracked:
+            out.append(Finding("doctor/data", f"{d} is not committed", f"git add {d}; commit"))
+    if not cfg.rounds:
+        out.append(Finding("doctor/one-round", "data.confirm has no {round}: `ar forever` stops "
+                           "after one confirmation, its held-out data spent",
+                           'data.confirm = "data/holdout-{round}.<ext>" and data.holdout_command '
+                           "writing fresh data for {round} at {path}"))
+    out += _run_probe(cfg.command, cfg.explore, cfg.metric, cfg.run_seconds, root)
+    agent = cfg.agent
+    if agent["backend"] == "claude-code":
+        binary = str(agent.get("binary", "claude"))
+        if not (shutil.which(binary) or Path(binary).is_file()):
+            out.append(Finding("doctor/agent", f"{binary} not found",
+                               "install Claude Code, or set agent.binary"))
+        if agent.get("sandbox", True) and not shutil.which("bwrap"):
+            out.append(Finding("doctor/sandbox", "bwrap (bubblewrap) not found",
+                               "install bubblewrap, or set agent.sandbox = false"))
+    out += _osaudit()
+    return out
+
+
+def _run_probe(command: list[str], data: str, metric: str, timeout: int,
+               root: Path) -> list[Finding]:
+    argv = [a.replace("{seed}", "0").replace("{data}", data) for a in command]
+    fix = f"run.command must print one JSON object with a finite {metric!r}"
+    try:
+        r = subprocess.run(argv, cwd=root, capture_output=True, text=True, timeout=timeout,
+                           check=False)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return [Finding("doctor/run", f"{' '.join(argv)}: {e}", fix)]
+    if r.returncode != 0:
+        tail = (r.stderr.strip().splitlines() or [""])[-1][:200]
+        return [Finding("doctor/run", f"{' '.join(argv)} exited {r.returncode}: {tail}", fix)]
+    try:
+        value = json.loads(r.stdout)[metric]
+        if not isinstance(value, int | float) or not math.isfinite(value):
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        return [Finding("doctor/run", f"{' '.join(argv)} printed no finite {metric!r}", fix)]
+    return []
+
+
+def _osaudit() -> list[Finding]:
+    fix = "uv pip install -U 'osaudit>=0.8.2' (next to ar)"
+    try:
+        r = subprocess.run([*_run.osaudit(), "--version"], capture_output=True, text=True,
+                           check=False)
+    except RuntimeError as e:
+        return [Finding("doctor/osaudit", str(e), fix)]
+    version = tuple(int(x) for x in r.stdout.split()[-1].split(".")[:3] if x.isdigit())
+    if version < OSAUDIT_MIN:
+        return [Finding("doctor/osaudit", f"osaudit {r.stdout.strip()} reads no signs", fix)]
+    return []

@@ -1,4 +1,4 @@
-"""Fixtures: a toy study (examples/toy) in a fresh git repository, driven by the scripted agent."""
+"""Fixtures: the toy study (autoresearch/examples/toy) in a fresh git repository, scripted."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-TOY = Path(__file__).resolve().parent.parent / "examples" / "toy"
+TOY = Path(__file__).resolve().parent.parent / "autoresearch" / "examples" / "toy"
 
 
 def git(root: Path, *args: str) -> str:

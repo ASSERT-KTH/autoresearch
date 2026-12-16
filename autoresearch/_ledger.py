@@ -39,9 +39,20 @@ def append(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
 
 
 def baseline(lines: list[dict[str, Any]]) -> dict[str, Any]:
+    """The baseline of the current round (the last one)."""
     if not lines or lines[0]["decision"] != "baseline":
         raise ValueError(f"{PATH}: no baseline; run `ar init` first")
-    return lines[0]
+    return [x for x in lines if x["decision"] == "baseline"][-1]
+
+
+def round_of(x: dict[str, Any]) -> int:
+    return int(x.get("round", 0))
+
+
+def current(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The attempts of the current round, its baseline first."""
+    start = max(i for i, x in enumerate(lines) if x["decision"] == "baseline")
+    return lines[start:]
 
 
 def best(lines: list[dict[str, Any]]) -> float:

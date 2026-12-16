@@ -68,7 +68,7 @@ class ClaudeCode:
             return cmd
         if not shutil.which("bwrap"):
             raise RuntimeError("agent.sandbox needs bubblewrap (bwrap); or set sandbox = false")
-        hidden = [worktree / self.cfg.confirm, self.cfg.root / self.cfg.confirm]
+        hidden = [*worktree.glob(self.cfg.holdout_glob), *self.cfg.root.glob(self.cfg.holdout_glob)]
         masked = [self.cfg.root / ".git"]
         return [*sandbox(worktree, hidden, masked, Path.home()), *cmd]
 

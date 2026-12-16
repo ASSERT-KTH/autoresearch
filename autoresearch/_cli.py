@@ -1,33 +1,38 @@
 """The `ar` command line. Run in the root of a study (a git repository with autoresearch.toml).
 
-    ar init       instruments, osaudit.toml, exploration log; measure the baseline's noise floor
-    ar step       one attempt: agent edit, gate, run through osaudit, keep or discard, ledger
-    ar loop       steps until budget.iterations, or budget.plateau attempts without a keep
-    ar confirm    pre-register and run best vs baseline on the held-out data: GO or STOP
-    ar report     results/search.json, ar/experiment.toml, REPORT.md; then osaudit, silent if clean
+    ar new toy DIR   a ready study (the toy example) in a new repository DIR
+    ar doctor        what stops `ar forever` from running unattended; silent when ready
+    ar init          instruments, osaudit.toml, exploration log; round 0's baseline
+    ar step          one attempt: agent edit, gate, run through osaudit, keep or discard, ledger
+    ar loop          steps until budget.iterations, or budget.plateau attempts without a keep
+    ar confirm       pre-register and run the round's best vs its baseline on held-out data
+    ar report        results/search.json, ar/experiment.toml, REPORT.md; then osaudit
+    ar next          the next round: fresh held-out data, a new baseline
+    ar forever       loop, confirm, report, push, next: without end
+    ar service       install|print|status|uninstall `ar forever` as a systemd user service
 
 Silent when there is nothing to say; one line per attempt; `--json` for objects.
-Exit status: 0 done, 1 refused (a finding, nothing to confirm), 2 cannot run (configuration, state).
+Exit status: 0 done, 1 refused (a finding, nothing to confirm), 2 cannot run (configuration,
+state), 3 crashed (an unexpected error: worth a retry).
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import shutil
+import subprocess
 import sys
+import traceback
 from collections.abc import Sequence
 from dataclasses import asdict
+from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
-from . import __version__, _report, _study
+from . import __version__, _doctor, _forever, _report, _service, _study
 from ._config import ConfigError
 from ._git import GitError
-
-
-def _line(x: dict[str, Any]) -> str:
-    metric = f" {x['metric']:.6g}" if x.get("metric") is not None else ""
-    return f"attempt {x['n']}: {x['decision']}{metric} ({x['reason']})"
 
 
 def parser() -> argparse.ArgumentParser:
@@ -38,32 +43,83 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--root", type=Path, default=Path("."), help="the study (default: .)")
     p.add_argument("--json", action="store_true", help="print JSON instead of lines")
     sub = p.add_subparsers(dest="cmd", required=True)
+    new = sub.add_parser("new", help="a ready study in a new repository")
+    new.add_argument("example", choices=["toy"])
+    new.add_argument("dir", type=Path)
+    sub.add_parser("doctor", help="what stops `ar forever`; silent when ready")
     sub.add_parser("init", help="prepare the study and measure the baseline")
-    for name in ("step", "loop"):
-        s = sub.add_parser(name, help="one attempt" if name == "step" else "many attempts")
+    for name in ("step", "loop", "forever"):
+        s = sub.add_parser(name, help={"step": "one attempt", "loop": "many attempts",
+                                       "forever": "rounds without end"}[name])
         s.add_argument("--agent", help="backend name, instead of agent.backend")
         if name == "loop":
             s.add_argument("--iterations", type=int, help="instead of budget.iterations")
-    sub.add_parser("confirm", help="pre-register and run the confirmation")
+        if name == "forever":
+            s.add_argument("--rounds", type=int, help="stop after this many confirmations")
+            s.add_argument("--attempts", type=int, help="stop after this many attempts")
+    sub.add_parser("confirm", help="pre-register and run the round's confirmation")
     sub.add_parser("report", help="write the report, then audit the study")
+    sub.add_parser("next", help="start the next round")
+    svc = sub.add_parser("service", help="`ar forever` as a systemd user service")
+    svc.add_argument("action", choices=["install", "print", "status", "uninstall"])
     return p
 
 
 def main(argv: Sequence[str] | None = None) -> None:
     a = parser().parse_args(argv)
-    root: Path = a.root
     try:
-        code = _dispatch(a, root)
-    except (ConfigError, GitError, _study.StudyError, KeyError, ValueError) as e:
+        code = _dispatch(a, a.root)
+    except (ConfigError, GitError, _study.StudyError, KeyError, ValueError, RuntimeError) as e:
+        refused = isinstance(e, _study.Refused)
         print(f"ar: {e}", file=sys.stderr)
-        code = 2
-    except _study.Refused as e:
-        print(f"ar: {e}", file=sys.stderr)
-        code = 1
+        code = 1 if refused else 2
+    except Exception:  # noqa: BLE001  (an unexpected error: report it, exit 3, retry later)
+        traceback.print_exc()
+        code = 3
     sys.exit(code)
 
 
+def _say(a: argparse.Namespace, x: dict[str, Any]) -> None:
+    print(json.dumps(x) if a.json else _forever._line(x), flush=True)
+
+
+def _new(a: argparse.Namespace) -> int:
+    dst: Path = a.dir
+    if dst.exists() and any(dst.iterdir()):
+        raise _study.StudyError(f"{dst} exists and is not empty")
+    src = files("autoresearch").joinpath("examples", a.example)
+    shutil.copytree(str(src), dst, dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    for cmd in (["init", "-q", "-b", "main"], ["add", "-A"]):
+        subprocess.run(["git", "-C", str(dst), *cmd], check=True)
+    r = subprocess.run(["git", "-C", str(dst), "commit", "-qm", f"{a.example} study"],
+                       capture_output=True, text=True, check=False)
+    if r.returncode != 0:
+        raise _study.StudyError(f"git commit: {r.stderr.strip()} (set git user.name/email)")
+    return 0
+
+
 def _dispatch(a: argparse.Namespace, root: Path) -> int:
+    if a.cmd == "new":
+        return _new(a)
+    if a.cmd == "doctor":
+        found = _doctor.check(root)
+        if a.json:
+            print(json.dumps([asdict(f) for f in found]))
+        else:
+            for f in found:
+                print(f.line())
+        return 1 if found else 0
+    if a.cmd == "service":
+        if a.action == "print":
+            print(_service.unit(root), end="")
+        elif a.action == "install":
+            print(_service.install(root))
+        elif a.action == "status":
+            print(_service.status(root))
+        else:
+            _service.uninstall(root)
+        return 0
     if a.cmd == "init":
         line = _study.init(root)
         if line is not None and a.json:
@@ -73,14 +129,26 @@ def _dispatch(a: argparse.Namespace, root: Path) -> int:
         lines = ([_study.step(root, a.agent)] if a.cmd == "step"
                  else _study.loop(root, a.iterations, a.agent))
         for x in lines:
-            print(json.dumps(x) if a.json else _line(x))
+            _say(a, x)
         return 0
     if a.cmd == "confirm":
         v = _study.confirm(root)
         c = v.comparison
         print(json.dumps(asdict(v)) if a.json else
-              f"{v.decision}: diff_mean {c['diff_mean']:.6g}, p {c['p_value']:.4g} "
-              f"over {c['n']} seeds ({v.prereg})")
+              f"round {v.round}: {v.decision}, diff_mean {c['diff_mean']:.6g}, "
+              f"p {c['p_value']:.4g} over {c['n']} seeds ({v.prereg})")
+        return 0
+    if a.cmd == "next":
+        line = _study.next_round(root)
+        if a.json:
+            print(json.dumps(line))
+        return 0
+    if a.cmd == "forever":
+        verdicts = _forever.forever(root, a.rounds, a.agent, a.attempts,
+                                    say=(lambda s: None) if a.json else
+                                    (lambda s: print(s, flush=True)))
+        if a.json:
+            print(json.dumps([asdict(v) for v in verdicts]))
         return 0
     code, out = _report.report(root)
     if out:

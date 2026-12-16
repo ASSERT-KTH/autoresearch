@@ -39,10 +39,10 @@ def osaudit() -> list[str]:
     return [found]
 
 
-def compare_argv(cfg: Config, data: str, seeds: int, arm: str | None = None) -> list[str]:
+def compare_argv(cfg: Config, data: str, seeds: int, *arms: str) -> list[str]:
     argv = ["python3", COMPARE, "--data", data, "--seeds", str(seeds), "--metric", cfg.metric,
             "--direction", cfg.direction]
-    if arm:
+    for arm in arms:
         argv += ["--arm", arm]
     return [*argv, "--", *cfg.command]
 

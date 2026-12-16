@@ -72,7 +72,25 @@ class Config:
 
     @property
     def confirm(self) -> str:
-        return str(self.raw["data"]["confirm"])
+        """The held-out data of round 0 (`confirm_of(k)` for round k)."""
+        return self.confirm_of(0)
+
+    def confirm_of(self, k: int) -> str:
+        return str(self.raw["data"]["confirm"]).replace("{round}", str(k))
+
+    @property
+    def rounds(self) -> bool:
+        """True when every round gets fresh held-out data (`{round}` in data.confirm)."""
+        return "{round}" in str(self.raw["data"]["confirm"])
+
+    @property
+    def holdout_glob(self) -> str:
+        return str(self.raw["data"]["confirm"]).replace("{round}", "*")
+
+    @property
+    def holdout_command(self) -> list[str] | None:
+        c = self.raw["data"].get("holdout_command")
+        return list(c) if c else None
 
     @property
     def agent(self) -> dict[str, Any]:
@@ -108,9 +126,13 @@ def load(root: Path) -> Config:
     if problems:
         raise ConfigError(f"{path}: " + "; ".join(problems))
     cfg = Config(root.resolve(), raw)
-    for d in (cfg.explore, cfg.confirm):
-        if not (root / d).is_file():
-            raise ConfigError(f"{path}: data file {d} does not exist")
+    if cfg.rounds and not cfg.holdout_command:
+        raise ConfigError(f"{path}: data.confirm has {{round}}: declare data.holdout_command, "
+                          "which writes the held-out data of each round")
+    if not (root / cfg.explore).is_file():
+        raise ConfigError(f"{path}: data file {cfg.explore} does not exist")
+    if not cfg.rounds and not (root / cfg.confirm).is_file():
+        raise ConfigError(f"{path}: data file {cfg.confirm} does not exist")
     if cfg.explore == cfg.confirm:
         raise ConfigError(f"{path}: data.explore and data.confirm are the same file")
     if not cfg.is_protected(cfg.confirm) or not cfg.is_protected(cfg.explore):

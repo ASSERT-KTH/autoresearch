@@ -52,7 +52,7 @@ def test_symlink_in_mutable_rejected(make_study: Make) -> None:
 
     def link(r: Path) -> None:
         (r / "lib").mkdir()
-        os.symlink("../data/test.jsonl", r / "lib" / "peek")
+        os.symlink("../data/holdout-0.jsonl", r / "lib" / "peek")
 
     base, c = attempt(root, link)
     found = _gate.check(load(root), root, base, c, ledger)

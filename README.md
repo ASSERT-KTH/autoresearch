@@ -1,22 +1,50 @@
 # autoresearch
 
-A research loop driven by code and structured data, whose every result passes [osaudit](https://github.com/ASSERT-KTH/osaudit).
+An unattended research loop driven by code and structured data, whose every result passes [osaudit](https://github.com/ASSERT-KTH/osaudit).
 
 A coding agent proposes a change; `ar` commits it, refuses it if it touches anything but the declared mutable files, runs it through `osaudit run` under a time budget, keeps it if it beats the best by more than the measured noise, and records it in a ledger whatever the outcome.
 The search is exploratory: it spends its data.
-Its result becomes a claim only through a pre-registration that `ar` writes and runs once, on data the search never read; `osaudit` then proves, from the repository alone, that the claim was fixed before its data was seen.
+Each round ends with a claim: a pre-registration that `ar` writes and runs once, on held-out data that no run has read, and that osaudit proves, from the repository alone, was fixed before its data was seen.
+Then the next round starts, on fresh held-out data. `ar forever` never stops by itself.
 
 There is no skill, no prompt file and no hand-written Markdown: the objective and the walls are `autoresearch.toml`, every file `ar` writes names its JSON Schema ([assert-research-agent/schemas](https://github.com/ASSERT-KTH/assert-research-agent/tree/main/schemas)), and every rule is a refusal in code (knowledge as code, arXiv:2610.27693).
 
-## Install
+## Set up (instructions for a coding agent)
 
-    uv venv && uv pip install -e '.[dev]'
+When asked to "set up autoresearch", run these steps in the repository you were pointed at (the current one by default):
 
-Needs `git`, and `bwrap` (bubblewrap) for the sandboxed agent.
+1. Install `ar` and check the tools it calls:
 
-## Usage
+       uv tool install git+https://github.com/ASSERT-KTH/autoresearch
+       ar --version && git --version && bwrap --version && claude --version
 
-A study is a git repository with an `autoresearch.toml` ([autoresearch-v1](autoresearch/schemas/autoresearch-v1.json)); see [examples/toy](examples/toy):
+2. Write `autoresearch.toml` at the repository root. The schema is [autoresearch-v1](autoresearch/schemas/autoresearch-v1.json); the annotated example is below. Choose:
+   - `objective.metric`: a number that the repository's evaluation prints as a JSON key;
+   - `surface.mutable`: the files the search may change;
+   - `surface.frozen`: the evaluation and the data;
+   - `run.command`: one evaluation, with `{seed}` and `{data}` in it;
+   - `data.explore`: the data the search measures on;
+   - `data.confirm` and `data.holdout_command`: the held-out data of round `{round}`, and the command that writes fresh held-out data for each round.
+
+   Commit the configuration, the data and any wrapper script.
+   If the repository has no measurable objective, make a demonstration study instead: `ar new toy ~/autoresearch-toy && cd ~/autoresearch-toy`.
+
+3. Run the checks and fix every finding (each line says how), until it prints nothing:
+
+       ar doctor
+
+4. Start the loop as a user service, restarted if it crashes:
+
+       ar service install        # prints the unit name; `ar service print` shows the unit
+       ar service status         # active
+       journalctl --user -u <unit name> -f
+
+   Without systemd, run `ar forever` under any supervisor (the `ExecStart` of `ar service print`).
+
+5. Tell the user the unit name, that `REPORT.md` and `ar/ledger.toml` grow with every round, and that `ar service uninstall` stops it.
+   If the repository has a remote `origin`, every round is pushed to it.
+
+## The study
 
 ```toml
 schema = "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/autoresearch-v1.json"
@@ -27,8 +55,8 @@ direction = "max"
 min_delta = 0.001           # smallest gain worth keeping, before the noise floor
 
 [surface]
-mutable = ["train.py"]                                    # the only files an attempt may change
-frozen = ["prepare.py", "experiments/eval.py", "data/*"]  # unchanged since the baseline
+mutable = ["train.py"]                                                    # all an attempt may change
+frozen = ["prepare.py", "make_data.py", "experiments/eval.py", "data/*"]  # never changed by an attempt
 
 [run]
 command = ["python", "experiments/eval.py", "--seed", "{seed}", "{data}"]
@@ -38,50 +66,63 @@ confirm_seeds = 10
 
 [budget]
 run_seconds = 120
-iterations = 20
-plateau = 8                 # stop after 8 attempts in a row without a keep
+iterations = 20             # attempts per `ar loop`
+plateau = 8                 # a loop stops after 8 attempts in a row without a keep
 
 [data]
-explore = "data/val.jsonl"  # every attempt is measured on it
-confirm = "data/test.jsonl" # held out: read once, by the confirmation
+explore = "data/val.jsonl"                 # every attempt is measured on it
+confirm = "data/holdout-{round}.jsonl"     # round k's held-out data, never read before
+holdout_command = ["python3", "make_data.py", "--holdout", "{round}", "--out", "{path}"]
 
 [agent]
-backend = "claude-code"     # or "scripted"; binary, args, timeout_seconds, sandbox
+backend = "claude-code"     # or "scripted"; binary, args (e.g. ["--model", "..."]), timeout_seconds, sandbox
+
+[guard]                     # optional: must exit 0 in an attempt's worktree
+command = ["python", "-m", "pytest", "-q"]
 
 [confirm]
 alpha = 0.05
 ```
 
-Then, in the study:
+The held-out data must be new observations: never derived from data a run has read, or osaudit refuses the confirmation (`study/data-reused`, `study/derived-undeclared`).
+Without `{round}` in `data.confirm` the study has one round, and `ar forever` stops once its held-out data is spent.
 
-    ar init       # instruments, osaudit.toml, exploration log; noise floor of the baseline
-    ar loop       # attempts until budget.iterations or budget.plateau
-    ar step       # one attempt
-    ar confirm    # pre-register, then run best vs baseline on the held-out data: GO or STOP
-    ar report     # results/search.json, ar/experiment.toml, REPORT.md; then osaudit
+## Commands
 
-One line per attempt (`attempt 3: discard -0.954731 (delta -0.942216 vs threshold 0.0104527)`), `--json` for objects, nothing when there is nothing to say; `ar report` prints osaudit's findings, so it is silent when the study is clean.
-Exit status: 0 done, 1 refused (a finding, nothing to confirm), 2 cannot run (configuration, state).
+    ar new toy DIR   a ready study (the toy example) in a new repository DIR
+    ar doctor        what stops `ar forever` from running unattended; silent when ready
+    ar init          instruments, osaudit.toml, exploration log; round 0's baseline
+    ar step          one attempt
+    ar loop          attempts until budget.iterations, or budget.plateau without a keep
+    ar confirm       pre-register and run the round's best vs its baseline on its held-out data
+    ar report        results/search.json, ar/experiment.toml, REPORT.md; then osaudit
+    ar next          the next round: fresh held-out data, a new baseline
+    ar forever       loop, confirm, report, push, next, without end (--rounds N, --attempts N)
+    ar service       install | print | status | uninstall
+
+One line per attempt (`attempt 2: discard -0.954731 (delta -0.942216 vs threshold 0.0104527)`), `--json` for objects, nothing when there is nothing to say.
+Exit status: 0 done, 1 refused (a finding; the service is not restarted), 2 cannot run (configuration, state; not restarted), 3 crashed (restarted after 15 minutes).
 
 ## What happens
 
-- `ar init` copies the instrument `experiments/ar_compare.py` (runs the command over seeds and arms, prints JSON, standard library only) and `experiments/ar_search.py` into the study, writes `osaudit.toml`, the exploration log `explore/<date>-autoresearch.md` (holdout: `data.confirm`) and a report stub, commits, and measures the baseline over `noise_seeds` seeds. The keep threshold is the larger of `min_delta` and twice the standard error of an attempt.
-- `ar step` takes the head of `ideas/queue.toml`, builds the agent's payload from the configuration, the ledger and the idea (JSON; the prompt is that payload behind a header derived from it), and lets the agent edit a fresh worktree. `ar` commits the edit, then refuses it (`rejected`) if it changes a file outside `surface.mutable`, a frozen or `ar`-owned file since the baseline, adds a symlink, repeats an earlier diff, or fails the optional `[guard] command`. Otherwise it runs `osaudit run --explore` with the instrument and keeps the commit (fast-forward) iff it beats the best by the threshold. The attempt's commit stays under `refs/ar/attempts/<n>`; its `[[attempts]]` table in `ar/ledger.toml` ([ledger-v1](autoresearch/schemas/ledger-v1.json)) records `keep`, `discard`, `rejected`, `crash` or `timeout`, with its reason. Ideas in the agent's reply become `ideas/<id>.toml` ([idea-v1](autoresearch/schemas/idea-v1.json)) and join the queue.
-- `ar confirm` copies the baseline's mutable files to `arms/baseline/`, writes `prereg/<date>-autoresearch.md` (hypothesis, data, statistic, alpha, m = 1, go/stop/disaster), checks it with `osaudit run --prereg --dry-run` (refused: nothing is committed), commits it, and runs the best commit against the baseline on `data.confirm`, paired by seed, with a one-sided exact sign-flip test. GO iff p < alpha and the mean difference is positive.
-- `ar report` summarizes the ledger in `results/search.json`, writes `ar/experiment.toml` ([experiment-v1](autoresearch/schemas/experiment-v1.json)) and `REPORT.md`, whose every number is a results value, and runs `osaudit`.
+- `ar init` copies the instrument `experiments/ar_compare.py` (runs the command over seeds and arms, prints JSON, standard library only) and `experiments/ar_search.py` into the study, writes `osaudit.toml`, the exploration log `explore/<date>-autoresearch.md` and a report stub, commits, and measures round 0's baseline over `noise_seeds` seeds. A round's keep threshold is the larger of `min_delta` and twice the standard error of an attempt.
+- `ar step` takes the head of `ideas/queue.toml`, builds the agent's payload from the configuration, the ledger and the idea (JSON; the prompt is that payload behind a header derived from it), and lets the agent edit a fresh worktree. `ar` commits the tracked changes and the new files under `surface.mutable` (other new files, the agent's byproducts, are left out). It refuses the attempt (`rejected`) if it changes a file outside `surface.mutable` or an `ar`-owned file, adds a symlink, repeats an earlier diff, or fails the guard. Otherwise it runs `osaudit run --explore` with the instrument and keeps the commit (fast-forward) iff it beats the best by the threshold. The attempt's commit stays under `refs/ar/attempts/<n>`. Its `[[attempts]]` table in `ar/ledger.toml` ([ledger-v1](autoresearch/schemas/ledger-v1.json)) records `keep`, `discard`, `rejected`, `crash` or `timeout`, with the reason. Ideas in the agent's reply become `ideas/<id>.toml` ([idea-v1](autoresearch/schemas/idea-v1.json)) and join the queue.
+- `ar confirm` (round k) snapshots the round's best and its baseline as `arms/r<k>-best/` and `arms/r<k>-baseline/`, and writes `prereg/<date>-autoresearch-r<k>.md` (hypothesis, data, statistic, alpha, m = 1, go/stop/disaster). It checks the registration with `osaudit run --prereg --dry-run`; if osaudit refuses, nothing is committed. It then commits the registration and runs the two arms, paired by seed, on `data.confirm` for round k: a one-sided exact sign-flip test, GO iff p < alpha and the mean difference is positive. The result depends on the snapshots, not on the model as it is now, so it stays fresh in later rounds.
+- `ar report` summarizes the ledger in `results/search.json`, writes `ar/experiment.toml` ([experiment-v1](autoresearch/schemas/experiment-v1.json), one verdict per round) and `REPORT.md`, whose every number is a results value, and runs `osaudit`.
+- `ar next` writes round k+1's held-out data with `data.holdout_command`, adds it to the exploration log's `holdout`, commits it, and measures the new baseline.
 
 ## Coding agents
 
 A backend implements `run(worktree, payload, timeout) -> AgentRun` and registers a name (`autoresearch/_agents/`).
 
-- `claude-code`: `claude -p PROMPT --output-format json --dangerously-skip-permissions`, in the worktree. Under bubblewrap (`agent.sandbox`, default true) the filesystem is read-only but the worktree and the agent's state directories (`~/.claude`, `~/.cache`, ...), `/tmp` is empty, the held-out data is an empty file, the study's `.git` an empty directory, and no Python bytecode is written (a stale `.pyc` once made a live agent read three edits as one score): the agent can edit nothing but its worktree, and cannot read the confirmation data. The network stays up, for the API. Transcripts go to `$XDG_STATE_HOME/autoresearch/<study>/`.
+- `claude-code`: `claude -p PROMPT --output-format json --dangerously-skip-permissions`, in the worktree. Under bubblewrap (`agent.sandbox`, default true), the filesystem is read-only except the worktree and the agent's state directories (`~/.claude`, `~/.cache`, ...). `/tmp` is empty. Every round's held-out data is an empty file, and the study's `.git` an empty directory. No Python bytecode is written: a stale `.pyc` once made a live agent read three edits as one score. The agent can edit nothing but its worktree, and cannot read the held-out data. The network stays up, for the API. Transcripts go to `$XDG_STATE_HOME/autoresearch/<study>/`.
 - `scripted`: replays a JSON list of edits (`agent.args = ["script.json"]`), for tests and dry runs.
 
 ## Limits
 
-- osaudit reads printed numbers without their sign: `ar report` declares a `[[numbers.derive]]` `0 - <value>` for every negative value it prints, so the digits are still traced.
-- Training data that every attempt reads is spent like the explore data, so it cannot be an input of the confirmation; in the toy, the training rows are generated in code by the frozen `prepare.py`.
-- The baseline arm is the baseline's mutable files laid over the best commit's tree: a file the search added stays in both arms.
+- Training data that every attempt reads is spent like the explore data, so it cannot be an input of a confirmation; in the toy, the training rows are generated in code by the frozen `prepare.py`.
+- An arm is its mutable files laid over the current tree: a file the search added stays in both arms.
+- A round without a keep searches again, at the agent's cost: bound it with `--attempts` or stop the service.
 
 ## License
 

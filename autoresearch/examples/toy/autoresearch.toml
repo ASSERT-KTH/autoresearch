@@ -7,7 +7,7 @@ min_delta = 0.001           # smallest gain worth keeping, before the noise floo
 
 [surface]
 mutable = ["train.py"]
-frozen = ["prepare.py", "experiments/eval.py", "data/*"]
+frozen = ["prepare.py", "make_data.py", "experiments/eval.py", "data/*"]
 
 [run]
 command = ["python", "experiments/eval.py", "--seed", "{seed}", "{data}"]
@@ -21,8 +21,9 @@ iterations = 20
 plateau = 8
 
 [data]
-explore = "data/val.jsonl"
-confirm = "data/test.jsonl"
+explore = "data/val.jsonl"                 # every attempt is measured on it
+confirm = "data/holdout-{round}.jsonl"     # round k's held-out data, never read before
+holdout_command = ["python3", "make_data.py", "--holdout", "{round}", "--out", "{path}"]
 
 [agent]
 backend = "claude-code"

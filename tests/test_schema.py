@@ -8,7 +8,7 @@ import pytest
 
 from autoresearch._schema import NAMES, url, validate
 
-TOY = Path(__file__).resolve().parent.parent / "examples" / "toy"
+TOY = Path(__file__).resolve().parent.parent / "autoresearch" / "examples" / "toy"
 UPSTREAM = Path(__file__).resolve().parents[2] / "assert-research-agent" / "schemas"
 
 
