@@ -60,12 +60,22 @@ def test_loop_is_deterministic(make_study: Make, script3: list[dict[str, Any]],
                                tmp_path: Path) -> None:
     root = make_study(script3)
     _study.init(root)
-    first = [(x["decision"], x["metric"]) for x in _study.loop(root, iterations=3)]
+    first = [(x["decision"], x.get("metric")) for x in _study.loop(root, iterations=3)]
     other = tmp_path / "again"
     root.rename(other)
     root = make_study(script3)
     _study.init(root)
-    assert [(x["decision"], x["metric"]) for x in _study.loop(root, iterations=3)] == first
+    assert [(x["decision"], x.get("metric")) for x in _study.loop(root, iterations=3)] == first
+
+
+def test_untracked_byproducts_are_left_out(make_study: Make) -> None:
+    from .conftest import train
+    root = make_study([{"write": {"train.py": train(DEGREE=3, EPOCHS=60),
+                                  "__pycache__/train.cpython-313.pyc": "x", "notes.txt": "n"}}])
+    _study.init(root)
+    (line,) = _study.loop(root, iterations=1)
+    assert line["decision"] == "keep"
+    assert git(root, "show", "--name-only", "--format=", line["commit"]).split() == ["train.py"]
 
 
 def test_plateau_stops_the_loop(make_study: Make) -> None:
@@ -79,7 +89,7 @@ def test_crash_is_recorded(make_study: Make) -> None:
     root = make_study([{"write": {"train.py": train(DEGREE="undefined_name")}}])
     _study.init(root)
     (line,) = _study.loop(root, iterations=1)
-    assert line["decision"] == "crash" and line["metric"] is None
+    assert line["decision"] == "crash" and "metric" not in line
 
 
 def test_timeout_is_recorded(make_study: Make) -> None:

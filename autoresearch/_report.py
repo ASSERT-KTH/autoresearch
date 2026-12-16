@@ -80,7 +80,7 @@ def _search_text(cfg: Any, s: dict[str, Any], p: Printer) -> str:
         f"{p(s['best'], 'search.best')}. The noise floor of the baseline is a standard "
         f"deviation of "
         f"{fmt(s['noise_sd'])}, and an attempt was kept only if it beat the best by "
-        f"more than {fmt(s['threshold'])}. Every attempt is a line of `ar/ledger.jsonl`, and its "
+        f"more than {fmt(s['threshold'])}. Every attempt is a table of `ar/ledger.toml`, and its "
         "commit stays under `refs/ar/attempts/`.\n")
 
 

@@ -14,7 +14,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 BASE = "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/"
-NAMES = ("autoresearch-v1", "attempt-v1", "audit-v1", "document-v1", "exploration-log-v1",
+NAMES = ("autoresearch-v1", "ledger-v1", "audit-v1", "document-v1", "exploration-log-v1",
          "prereg-v1", "provenance-v1", "idea-v1", "idea-queue-v1", "experiment-v1")
 
 

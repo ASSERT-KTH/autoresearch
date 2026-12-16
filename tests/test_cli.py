@@ -30,7 +30,7 @@ def test_cli_full_sequence(make_study: Make, script3: list[dict[str, Any]],
     code, out, _ = ar(capsys, root, "--json", "confirm")
     assert code == 0 and json.loads(out)["decision"] == "GO"
     assert ar(capsys, root, "report") == (0, "", "")
-    assert len((root / "ar" / "ledger.jsonl").read_text().splitlines()) == 4
+    assert (root / "ar" / "ledger.toml").read_text().count("[[attempts]]") == 4
 
 
 def test_cli_exit_codes(make_study: Make, capsys: pytest.CaptureFixture[str],

@@ -2,7 +2,7 @@
 
 Written into a study's `experiments/` by `ar init` and pinned there.
 
-    python experiments/ar_search.py ar/ledger.jsonl
+    python experiments/ar_search.py ar/ledger.toml
 
 Output: attempts per decision, the baseline and best metric on the explore data, the noise
 floor and the keep threshold. Standard library only.
@@ -12,12 +12,13 @@ from __future__ import annotations
 
 import json
 import sys
+import tomllib
 from collections import Counter
 from pathlib import Path
 
 
 def main() -> None:
-    lines = [json.loads(s) for s in Path(sys.argv[1]).read_text().splitlines() if s.strip()]
+    lines = tomllib.loads(Path(sys.argv[1]).read_text())["attempts"]
     base = next(x for x in lines if x["decision"] == "baseline")
     tried = [x for x in lines if x["decision"] != "baseline"]
     kept = [x for x in tried if x["decision"] == "keep"]

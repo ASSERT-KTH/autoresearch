@@ -107,7 +107,7 @@ def load(root: Path) -> Config:
     problems = validate(raw, "autoresearch-v1")
     if problems:
         raise ConfigError(f"{path}: " + "; ".join(problems))
-    cfg = Config(root, raw)
+    cfg = Config(root.resolve(), raw)
     for d in (cfg.explore, cfg.confirm):
         if not (root / d).is_file():
             raise ConfigError(f"{path}: data file {d} does not exist")

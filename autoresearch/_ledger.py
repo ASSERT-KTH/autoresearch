@@ -1,40 +1,46 @@
-"""`ar/ledger.jsonl`: one attempt-v1 object per line, the baseline first, never rewritten."""
+"""`ar/ledger.toml` (ledger-v1): one [[attempts]] table per attempt, the baseline first.
+
+Appended, never rewritten: an attempt's table is added at the end of the file, and the whole
+file is validated before it is written. A field without a value is absent (TOML has no null).
+"""
 
 from __future__ import annotations
 
-import json
+import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from ._schema import url, validate
+from ._toml import dumps
 
-PATH = "ar/ledger.jsonl"
+PATH = "ar/ledger.toml"
 
 
 def read(root: Path) -> list[dict[str, Any]]:
     p = root / PATH
     if not p.exists():
         return []
-    return [json.loads(s) for s in p.read_text().splitlines() if s.strip()]
+    return list(tomllib.loads(p.read_text())["attempts"])
 
 
 def append(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
-    line = {"schema": url("attempt-v1"), **entry,
-            "at": datetime.now(UTC).isoformat(timespec="seconds")}
-    problems = validate(line, "attempt-v1")
-    if problems:
-        raise ValueError("attempt-v1: " + "; ".join(problems))
+    attempt = {k: v for k, v in entry.items() if v is not None}
+    attempt["at"] = datetime.now(UTC).isoformat(timespec="seconds")
     p = root / PATH
+    head = p.read_text() if p.exists() else dumps({"schema": url("ledger-v1")})
+    text = head + dumps({"attempts": [attempt]})
+    problems = validate(tomllib.loads(text), "ledger-v1")
+    if problems:
+        raise ValueError("ledger-v1: " + "; ".join(problems))
     p.parent.mkdir(parents=True, exist_ok=True)
-    with p.open("a") as f:
-        f.write(json.dumps(line, sort_keys=True) + "\n")
-    return line
+    p.write_text(text)
+    return attempt
 
 
 def baseline(lines: list[dict[str, Any]]) -> dict[str, Any]:
     if not lines or lines[0]["decision"] != "baseline":
-        raise ValueError(f"{PATH}: no baseline line; run `ar init` first")
+        raise ValueError(f"{PATH}: no baseline; run `ar init` first")
     return lines[0]
 
 

@@ -40,6 +40,21 @@ def commit_all(root: Path, message: str) -> str:
     return head(root)
 
 
+def commit_attempt(root: Path, globs: list[str], message: str) -> str:
+    """Commit what an attempt changed: every tracked file, and new files matching `globs`.
+
+    Other untracked files (byproducts of the agent's own runs: caches, logs) are left out, so
+    they neither pollute the study nor get the attempt rejected. Returns HEAD.
+    """
+    git(root, "add", "-u")
+    git(root, "add", "--", *(f":(glob){g}" for g in globs), check=False)
+    if not _staged(root):
+        return head(root)
+    author = git(root, "config", "user.name", check=False).strip()
+    git(root, *([] if author else IDENTITY), "commit", "-q", "-m", message)
+    return head(root)
+
+
 def _staged(root: Path) -> bool:
     r = subprocess.run(["git", "-C", str(root), "diff", "--cached", "--quiet"], check=False)
     return r.returncode != 0

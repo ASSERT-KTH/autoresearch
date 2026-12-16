@@ -101,8 +101,8 @@ def init(root: Path) -> dict[str, Any] | None:
     if problems := validate(fm, "exploration-log-v1"):
         raise StudyError("; ".join(problems))
     (root / "explore").mkdir(exist_ok=True)
-    (root / log).write_text(front_matter(fm, "Forks: one attempt-v1 line per fork in "
-                                             "`ar/ledger.jsonl`, written by `ar step`.\n"))
+    (root / log).write_text(front_matter(fm, "Forks: one [[attempts]] table per fork in "
+                                             "`ar/ledger.toml`, written by `ar step`.\n"))
     _ideas.write_queue(root, [])
     commit = _git.commit_all(root, "ar init: instruments, osaudit.toml, exploration log")
     seeds = cfg.run("noise_seeds")
@@ -168,7 +168,7 @@ def _attempt(cfg: Config, root: Path, wt: Path, base: str, lines: list[dict[str,
              entry: dict[str, Any], ran: bool, why: str) -> tuple[str, str]:
     if not ran:
         return "rejected", why
-    commit = _git.commit_all(wt, f"ar: attempt {entry['n']}")
+    commit = _git.commit_attempt(wt, cfg.mutable, f"ar: attempt {entry['n']}")
     if commit == base:
         return "rejected", "no change"
     entry["commit"], entry["patch_id"] = commit, _git.patch_id(root, base, commit)
@@ -251,7 +251,7 @@ def confirm(root: Path) -> Verdict:
         raise StudyError("; ".join(problems))
     (root / prereg).parent.mkdir(exist_ok=True)
     (root / prereg).write_text(front_matter(fm, "Written by `ar confirm` from "
-                                                "`autoresearch.toml` and `ar/ledger.jsonl`.\n"))
+                                                "`autoresearch.toml` and `ar/ledger.toml`.\n"))
     argv = _run.compare_argv(cfg, d, seeds, "baseline=arms/baseline")
     refusals = _run.dry_run(root, prereg, [d], CONFIRM_RESULTS, argv)
     if refusals:  # nothing is committed: the registration is withdrawn before it exists

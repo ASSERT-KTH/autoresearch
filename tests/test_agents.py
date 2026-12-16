@@ -112,13 +112,25 @@ def test_sandbox_confines_writes_and_hides_holdout(make_study: Make, tmp_path: P
     assert line["decision"] == "keep"
 
 
-def test_sandbox_argv_hides_and_masks(make_study: Make, tmp_path: Path) -> None:
+@pytest.mark.skipif(not shutil.which("bwrap"), reason="needs bubblewrap")
+def test_sandbox_argv_paths_are_absolute(make_study: Make, tmp_path: Path,
+                                         monkeypatch: pytest.MonkeyPatch) -> None:
+    """`ar --root .` (the default) must still hide the held-out data by an absolute path."""
     root = make_study(**{'backend = "scripted"': 'backend = "claude-code"'})
-    wt = tmp_path / "wt"
-    argv = ClaudeCode(load(root)).argv(wt, "hi") if shutil.which("bwrap") else []
-    if argv:
-        assert argv[0] == "bwrap" and "--die-with-parent" in argv
-        assert argv[argv.index("--chdir") + 1] == str(wt)
+    monkeypatch.chdir(root)
+    wt = Path.home() / ".cache" / "autoresearch-tests" / tmp_path.name / "wt"
+    wt.mkdir(parents=True)
+    (wt / "data").mkdir()
+    (wt / "data" / "test.jsonl").write_text("x")
+    try:
+        argv = ClaudeCode(load(Path("."))).argv(wt, "hi")
+    finally:
+        shutil.rmtree(wt.parent, ignore_errors=True)
+    assert argv[0] == "bwrap" and "--die-with-parent" in argv
+    assert argv[argv.index("--chdir") + 1] == str(wt)
+    binds = [argv[i + 2] for i, a in enumerate(argv) if a in ("--bind", "--ro-bind")]
+    assert all(Path(b).is_absolute() for b in binds)
+    assert str(wt / "data" / "test.jsonl") in binds
 
 
 def test_last_json_object() -> None:
