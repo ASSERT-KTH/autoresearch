@@ -1,0 +1,82 @@
+"""Runs of the study's command, always through `osaudit run`, so every result has provenance.
+
+The instrument is `experiments/ar_compare.py`, copied into the study by `ar init`: it runs the
+command over seeds (and, for the confirmation, over a second arm) and prints one JSON object.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from ._config import Config
+
+COMPARE = "experiments/ar_compare.py"
+SEARCH = "experiments/ar_search.py"
+
+
+@dataclass
+class Outcome:
+    status: str               # ok | crash | timeout
+    results: dict[str, Any] | None
+    reason: str
+
+
+def osaudit() -> list[str]:
+    """The osaudit command: the one installed next to this interpreter, else on PATH."""
+    here = Path(sys.executable).parent / "osaudit"
+    if here.exists():
+        return [str(here)]
+    found = shutil.which("osaudit")
+    if not found:
+        raise RuntimeError("osaudit is not installed (uv pip install osaudit)")
+    return [found]
+
+
+def compare_argv(cfg: Config, data: str, seeds: int, arm: str | None = None) -> list[str]:
+    argv = ["python3", COMPARE, "--data", data, "--seeds", str(seeds), "--metric", cfg.metric,
+            "--direction", cfg.direction]
+    if arm:
+        argv += ["--arm", arm]
+    return [*argv, "--", *cfg.command]
+
+
+def labelled(cwd: Path, label: list[str], inputs: list[str], output: str, cmd: list[str],
+             timeout: float) -> Outcome:
+    """`osaudit run LABEL --input ... -o OUTPUT -- CMD` in `cwd`, killed after `timeout` s."""
+    argv = [*osaudit(), "run", *label]
+    for i in inputs:
+        argv += ["--input", i]
+    argv += ["-o", output, "--", *cmd]
+    (cwd / output).parent.mkdir(parents=True, exist_ok=True)
+    try:
+        r = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout,
+                           check=False, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+    except subprocess.TimeoutExpired:
+        return Outcome("timeout", None, f"over {timeout:g} s")
+    if r.returncode != 0:
+        lines = (r.stderr.strip() or r.stdout.strip()).splitlines()
+        return Outcome("crash", None, " | ".join(lines[-3:])[:500] or f"exit {r.returncode}")
+    return Outcome("ok", json.loads((cwd / output).read_text()), "")
+
+
+def dry_run(cwd: Path, prereg: str, inputs: list[str], output: str, cmd: list[str]) -> list[str]:
+    """What `osaudit run --prereg` would refuse, checked before anything is committed or run."""
+    argv = [*osaudit(), "run", "--prereg", prereg, "--dry-run"]
+    for i in inputs:
+        argv += ["--input", i]
+    r = subprocess.run([*argv, "-o", output, "--", *cmd], cwd=cwd, capture_output=True,
+                       text=True, check=False)
+    if r.returncode == 0:
+        return []
+    return [x for x in (r.stdout + r.stderr).splitlines() if x.strip()] or [f"exit {r.returncode}"]
+
+
+def metric(results: dict[str, Any]) -> float:
+    return float(results["arms"]["head"]["mean"])

@@ -1,0 +1,492 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/experiment-v1.json",
+  "title": "Experiment",
+  "description": "experiment.toml, one per experiment directory: the single source of an experiment's metadata (question, mode, verdict) and of how each of its results was produced (runs: code, command, launch script, results, check). Paths are relative to the directory of the file. TOML dates are validated as ISO strings. Specified in https://github.com/ASSERT-KTH/assert-research-agent/blob/main/CONVENTIONS.md.",
+  "type": "object",
+  "required": [
+    "schema",
+    "id",
+    "title",
+    "question",
+    "mode",
+    "status",
+    "started",
+    "table",
+    "evidence",
+    "runs"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/experiment-v1.json",
+      "description": "Mandatory: the URL of this schema, which leads back to the conventions."
+    },
+    "id": {
+      "$ref": "#/$defs/id",
+      "description": "Unique in the repository; an expNN id equals the prefix of its directory name."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Heading of the generated README."
+    },
+    "question": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The question the experiment answers, as one sentence."
+    },
+    "purpose": {
+      "enum": [
+        "open-question",
+        "explanation",
+        "confirmation",
+        "external-validity",
+        "instrument-validity",
+        "replication"
+      ],
+      "description": "Why the experiment is (to be) done, one per experiment. open-question: no hypothesis yet, exploratory; explanation: why or how an already observed effect arises (`explains` points at the observation); confirmation: a pre-registered test of a stated hypothesis on unseen data (including a re-run of one's own result); external-validity: does a known result hold on other systems, data or settings; instrument-validity: is a measuring tool trustworthy (controls, known negatives, held-out selection); replication: re-running a published paper's claim (`replicates` names the paper and the claim)."
+    },
+    "explains": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Purpose explanation: the earlier observation being explained, as links to report sections (relative links) or experiment ids."
+    },
+    "replicates": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "paper",
+          "claim"
+        ],
+        "properties": {
+          "paper": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Link to the paper's entry in the related-work file (an entry exists only after its full text was read)."
+          },
+          "claim": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The claim replicated, with its location in the paper (section, table, figure)."
+          }
+        }
+      },
+      "description": "Purpose replication: the published claims re-run, one entry per paper and claim."
+    },
+    "question_link": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Where the question is specified (e.g. a plan section), linked from the summary table."
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Row label in summary tables when it differs from id (e.g. exp02-03 for a row that covers two experiments)."
+    },
+    "mode": {
+      "enum": [
+        "exploratory",
+        "confirmatory"
+      ],
+      "description": "confirmatory needs prereg."
+    },
+    "status": {
+      "enum": [
+        "planned",
+        "running",
+        "done",
+        "abandoned"
+      ]
+    },
+    "started": {
+      "type": "string",
+      "format": "date"
+    },
+    "ended": {
+      "type": "string",
+      "format": "date"
+    },
+    "builds_on": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/id"
+      },
+      "description": "Ids of the experiments whose data, code or results this one uses."
+    },
+    "prereg": {
+      "$ref": "#/$defs/paths",
+      "description": "Committed pre-registrations that license this experiment (mandatory and non-empty when mode is confirmatory)."
+    },
+    "prereg_recovered": {
+      "$ref": "#/$defs/paths",
+      "description": "Files that predict this experiment's outcome, written before its runs but committed after them (a file that only mentions the experiment is not listed): they do not make it confirmatory."
+    },
+    "exploration_log": {
+      "$ref": "#/$defs/paths"
+    },
+    "table": {
+      "enum": [
+        "readout",
+        "interventions",
+        "none"
+      ],
+      "description": "Summary table the experiment's row goes in; none when another experiment's row covers it."
+    },
+    "code": {
+      "$ref": "#/$defs/paths",
+      "description": "Code shown in the summary table (default: the directory)."
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Every model the experiment ran on (Hugging Face ids)."
+    },
+    "scripts": {
+      "type": "array",
+      "description": "The scripts of the experiment's directory, each described; every script of the directory is listed.",
+      "items": {
+        "type": "object",
+        "required": [
+          "path",
+          "description"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "notes": {
+      "type": "string",
+      "description": "Markdown rendered in the README after the scripts: reuse, caveats, what was not recorded."
+    },
+    "runs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "host",
+          "command"
+        ],
+        "dependentRequired": {
+          "check": [
+            "check_passes"
+          ],
+          "check_passes": [
+            "check"
+          ]
+        },
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "host": {
+            "enum": [
+              "local",
+              "gpu1",
+              "alvis"
+            ]
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "code": {
+            "$ref": "#/$defs/paths",
+            "description": "Scripts the command runs, in this directory or reused."
+          },
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Shell commands as run; 'command not recorded' when they were not."
+          },
+          "launch_scripts": {
+            "$ref": "#/$defs/paths",
+            "description": "The launch scripts (queue.sh, ...) that ran the command."
+          },
+          "results": {
+            "$ref": "#/$defs/paths",
+            "description": "Results files or directories this run wrote; each results entry belongs to exactly one run."
+          },
+          "check": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Command that validates the instrument on these results, run from the directory of the study (the one holding the results directory); it passes iff `bash -e -c CHECK` exits 0, so a failure inside a loop fails the check."
+          },
+          "check_passes": {
+            "type": "boolean",
+            "description": "The outcome of `check` on the committed results; mandatory with check."
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "parts": {
+      "type": "array",
+      "description": "Sub-experiments with their own question and verdict (e.g. exp15b), each a summary-table row.",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "question",
+          "table",
+          "evidence"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "question": {
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "table": {
+            "enum": [
+              "readout",
+              "interventions",
+              "none"
+            ]
+          },
+          "code": {
+            "$ref": "#/$defs/paths"
+          },
+          "evidence": {
+            "$ref": "#/$defs/evidence"
+          }
+        }
+      }
+    },
+    "evidence": {
+      "$ref": "#/$defs/evidence"
+    },
+    "verdict": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Confirmatory only, required once its status is done: the outcome of each decision rule of the pre-registration, as registered. An exploratory experiment has no verdict (its evidence estimates, it does not decide).",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "decision"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The registered decision (e.g. a hypothesis id)."
+          },
+          "decision": {
+            "enum": [
+              "GO",
+              "STOP",
+              "DISASTER"
+            ]
+          },
+          "results": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The results file the decision was read from."
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "confirmatory"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "prereg"
+        ],
+        "properties": {
+          "prereg": {
+            "minItems": 1
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": [
+            "verdict"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "done"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "evidence": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "confirmatory"
+          },
+          "status": {
+            "const": "done"
+          }
+        },
+        "required": [
+          "mode",
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "verdict"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "purpose": {
+            "const": "explanation"
+          }
+        },
+        "required": [
+          "purpose"
+        ]
+      },
+      "then": {
+        "required": [
+          "explains"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "purpose": {
+            "const": "replication"
+          }
+        },
+        "required": [
+          "purpose"
+        ]
+      },
+      "then": {
+        "required": [
+          "replicates"
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+    },
+    "paths": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "level": {
+      "enum": [
+        "strong",
+        "moderate",
+        "weak",
+        "none"
+      ],
+      "description": "strong: the effect is present on this model and the instrument's checks and controls pass on it. moderate: present, but a check or control fails on this model, or it holds only in part of the conditions tested. weak: a trace only, small or not clearly above its control. none: tested on this model and absent. A model not listed was not tested for the claim."
+    },
+    "evidence": {
+      "type": "array",
+      "description": "What the experiment found, one entry per claim, each with its strength per model. Not a verdict: it holds for exploratory and confirmatory experiments alike.",
+      "items": {
+        "type": "object",
+        "required": [
+          "claim",
+          "strength",
+          "basis",
+          "findings"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "claim": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The effect, stated positively, in one clause."
+          },
+          "scope": {
+            "type": "string",
+            "minLength": 1,
+            "description": "What the claim is about, when the experiment has several (e.g. behaviour, mechanism)."
+          },
+          "strength": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "$ref": "#/$defs/level"
+            },
+            "description": "Model id (one of the experiment's models) -> level."
+          },
+          "basis": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The numbers and checks that set each model's level."
+          },
+          "findings": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Path (with anchor) of the findings section that reports the claim."
+          }
+        }
+      }
+    }
+  }
+}

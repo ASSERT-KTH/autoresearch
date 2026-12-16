@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/idea-v1.json",
+  "title": "Idea: a candidate next experiment",
+  "description": "One idea per file (ideas/<id>.toml). Ideas are what could be done next; their priority is their position in the queue file (idea-queue-v1), never a field of the idea, so that reordering touches one file. An idea is not a plan (how to do it) nor a pre-registration (what it must show).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "id", "title", "question", "status", "added", "origin"],
+  "properties": {
+    "schema": {"const": "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/idea-v1.json"},
+    "id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "description": "Equal to the file name without .toml."},
+    "title": {"type": "string", "minLength": 1, "maxLength": 100, "description": "A short line for listings."},
+    "question": {"type": "string", "minLength": 1, "description": "The idea in full: what to do and what it would tell. Markdown; relative links are relative to the directory holding ideas/."},
+    "purpose": {"enum": ["open-question", "explanation", "confirmation", "external-validity", "instrument-validity", "replication"], "description": "Why the experiment is (to be) done, one per experiment. open-question: no hypothesis yet, exploratory; explanation: why or how an already observed effect arises (`explains` points at the observation); confirmation: a pre-registered test of a stated hypothesis on unseen data (including a re-run of one's own result); external-validity: does a known result hold on other systems, data or settings; instrument-validity: is a measuring tool trustworthy (controls, known negatives, held-out selection); replication: re-running a published paper's claim (`replicates` names the paper and the claim)."},
+    "explains": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "description": "Purpose explanation: the earlier observation being explained, as links to report sections (relative links) or experiment ids."},
+    "replicates": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["paper", "claim"], "properties": {"paper": {"type": "string", "minLength": 1, "description": "Link to the paper's entry in the related-work file (an entry exists only after its full text was read)."}, "claim": {"type": "string", "minLength": 1, "description": "The claim replicated, with its location in the paper (section, table, figure)."}}}, "description": "Purpose replication: the published claims re-run, one entry per paper and claim."},
+    "status": {"enum": ["open", "started", "done", "dropped"], "description": "open: in the queue; started: an experiment runs it (`experiment`); done: answered (`answered_by`); dropped: abandoned (`reason`)."},
+    "added": {"type": "string", "format": "date", "description": "The day the idea was written down (for migrated ideas: the day of the migration)."},
+    "origin": {
+      "type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1},
+      "description": "Where the idea comes from: report or findings files and sections (relative links), experiment ids, or 'operator'."
+    },
+    "experiment": {"type": "string", "description": "The experiment id that runs it (status started or done)."},
+    "answered_by": {"type": "string", "description": "Link to the findings section that answers it (status done)."},
+    "reason": {"type": "string", "description": "Why it was dropped (status dropped)."},
+    "notes": {"type": "string"}
+  },
+  "allOf": [
+    {"if": {"properties": {"status": {"const": "started"}}, "required": ["status"]}, "then": {"required": ["experiment"]}},
+    {"if": {"properties": {"status": {"const": "done"}}, "required": ["status"]}, "then": {"required": ["answered_by"]}},
+    {"if": {"properties": {"status": {"const": "dropped"}}, "required": ["status"]}, "then": {"required": ["reason"]}},
+    {"if": {"properties": {"purpose": {"const": "explanation"}}, "required": ["purpose"]}, "then": {"required": ["explains"]}},
+    {"if": {"properties": {"purpose": {"const": "replication"}}, "required": ["purpose"]}, "then": {"required": ["replicates"]}}
+  ]
+}

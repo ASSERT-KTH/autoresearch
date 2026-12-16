@@ -1,0 +1,99 @@
+"""`claude-code`: headless Claude Code (`claude -p --output-format json`) in the worktree.
+
+Under bubblewrap (agent.sandbox, default true) the whole filesystem is read-only but the
+worktree and the agent's own state directories; the held-out data is hidden (an empty file in
+its place, in the worktree and in the study) and so is the study's `.git` (whose objects hold
+that data too): the agent can neither edit the study outside its worktree nor look at the data
+of the confirmation. The network stays up: the agent needs its API.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from .._config import Config
+from . import AgentRun, _payload, last_json_object, register
+
+STATE = (".claude", ".claude.json", ".cache", ".config", ".local/state", ".local/share", ".npm")
+
+
+def transcripts_dir(study: Path) -> Path:
+    base = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
+    return base / "autoresearch" / study.resolve().name
+
+
+def sandbox(worktree: Path, hidden: list[Path], masked: list[Path], home: Path) -> list[str]:
+    argv = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+            "--tmpfs", "/tmp", "--bind", str(worktree), str(worktree)]
+    for d in STATE:
+        p = home / d
+        if p.exists():
+            argv += ["--bind", str(p), str(p)]
+    def visible(p: Path) -> bool:  # what lies under /tmp is gone, but for the worktree
+        tmp = Path("/tmp")
+        return p.exists() and (not p.is_relative_to(tmp) or p.is_relative_to(worktree))
+
+    empty = worktree.parent / ".ar-empty"  # a regular file: a device is unreadable (nodev)
+    empty.write_bytes(b"")
+    for h in hidden:
+        if visible(h):
+            argv += ["--ro-bind", str(empty), str(h)]
+    for m in masked:
+        if visible(m):
+            argv += ["--tmpfs", str(m)]
+    return [*argv, "--die-with-parent", "--chdir", str(worktree), "--"]
+
+
+class ClaudeCode:
+    name = "claude-code"
+
+    def __init__(self, cfg: Config) -> None:
+        self.cfg = cfg
+        self.binary = str(cfg.agent.get("binary", "claude"))
+        self.args = [str(a) for a in cfg.agent.get("args", [])]
+        self.sandboxed = bool(cfg.agent.get("sandbox", True))
+
+    def argv(self, worktree: Path, prompt: str) -> list[str]:
+        cmd = [self.binary, "-p", prompt, "--output-format", "json",
+               "--dangerously-skip-permissions", *self.args]
+        if not self.sandboxed:
+            return cmd
+        if not shutil.which("bwrap"):
+            raise RuntimeError("agent.sandbox needs bubblewrap (bwrap); or set sandbox = false")
+        hidden = [worktree / self.cfg.confirm, self.cfg.root / self.cfg.confirm]
+        masked = [self.cfg.root / ".git"]
+        return [*sandbox(worktree, hidden, masked, Path.home()), *cmd]
+
+    def run(self, worktree: Path, payload: dict[str, Any], timeout: int) -> AgentRun:
+        argv = self.argv(worktree, _payload.prompt(payload))
+        out_dir = transcripts_dir(self.cfg.root)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        transcript = out_dir / f"attempt-{payload['attempt']}.json"
+        try:
+            r = subprocess.run(argv, cwd=worktree, capture_output=True, text=True,
+                               timeout=timeout, check=False, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            return AgentRun(False, f"agent over {timeout} s", transcript=None)
+        except OSError as e:
+            return AgentRun(False, f"{argv[0]}: {e.strerror}")
+        transcript.write_text(r.stdout)
+        if r.returncode != 0:
+            tail = (r.stderr.strip() or r.stdout.strip()).splitlines()[-1:] or [""]
+            return AgentRun(False, f"claude exited {r.returncode}: {tail[0][:200]}",
+                            transcript=str(transcript))
+        try:
+            text = str(json.loads(r.stdout).get("result", ""))
+        except (ValueError, AttributeError):
+            text = r.stdout
+        reply = last_json_object(text) or {}
+        return AgentRun(True, "", reply, str(transcript))
+
+
+@register("claude-code")
+def _make(cfg: Config) -> ClaudeCode:
+    return ClaudeCode(cfg)

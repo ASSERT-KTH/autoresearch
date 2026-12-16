@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/exploration-log-v1.json",
+  "title": "Exploration log",
+  "description": "TOML front matter of an exploration log (explore/<yyyy-mm-dd>-<slug>.md); the body lists every fork as it is made. Specified in https://github.com/ASSERT-KTH/assert-research-agent/blob/main/CONVENTIONS.md.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/exploration-log-v1.json",
+      "description": "Mandatory: the URL of this schema, which leads back to the conventions."
+    },
+    "mode": {
+      "const": "exploratory"
+    },
+    "holdout": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Data reserved before the first look, for the confirmatory run."
+    },
+    "data_seen": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Every path looked at, kept current."
+    },
+    "seen_keys": {
+      "type": "array",
+      "description": "The rows looked at, by key, for a row-level holdout: a confirmatory input derived from path (osaudit run --derived-from) must hold none of these key values.",
+      "items": {
+        "type": "object",
+        "required": [
+          "path",
+          "key"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            }
+          },
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A file listing the values, one per line."
+          }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "values"
+            ]
+          },
+          {
+            "required": [
+              "file"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "required": [
+    "schema",
+    "mode",
+    "holdout",
+    "data_seen"
+  ]
+}

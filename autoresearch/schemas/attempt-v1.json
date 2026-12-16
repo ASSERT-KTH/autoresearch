@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/attempt-v1.json",
+  "title": "One line of ar/ledger.jsonl: one attempt of an autoresearch loop",
+  "description": "Every attempt is recorded, kept or not: the ledger is the fork count of the exploration. The first line is the baseline, with the noise floor.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "n", "decision", "base", "metric", "reason", "at"],
+  "properties": {
+    "schema": {"const": "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/attempt-v1.json"},
+    "n": {"type": "integer", "minimum": 0, "description": "0 for the baseline, then 1, 2, ... in order."},
+    "decision": {"enum": ["baseline", "keep", "discard", "rejected", "crash", "timeout"]},
+    "base": {"type": "string", "pattern": "^[0-9a-f]{40}$", "description": "Study-branch commit the attempt started from."},
+    "commit": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40}$", "description": "The attempt's commit, kept alive by refs/ar/attempts/<n>; null when nothing was changed."},
+    "patch_id": {"type": ["string", "null"], "description": "`git patch-id --stable` of the attempt's diff: equal diffs are rejected as duplicates."},
+    "idea": {"type": ["string", "null"], "description": "Id of the idea (ideas/<id>.toml) the attempt took up."},
+    "backend": {"type": ["string", "null"]},
+    "transcript": {"type": ["string", "null"], "description": "Path of the agent's transcript, outside the repository."},
+    "results": {"type": ["string", "null"], "description": "Results file of the run (ar/attempts/<n>.json), with its osaudit provenance."},
+    "metric": {"type": ["number", "null"], "description": "Mean of objective.metric over the attempt's seeds."},
+    "best": {"type": ["number", "null"], "description": "Best metric before this attempt."},
+    "threshold": {"type": "number", "minimum": 0},
+    "noise_sd": {"type": "number", "minimum": 0, "description": "Baseline only: standard deviation of the metric over noise_seeds seeds."},
+    "reason": {"type": "string"},
+    "at": {"type": "string", "description": "When the attempt ended, ISO 8601 with time zone."}
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/idea-queue-v1.json",
+  "title": "Idea queue: the order in which open ideas are to be done",
+  "description": "ideas/queue.toml. `order` lists every open idea exactly once, the next one first. Reprioritising is moving ids in this list.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "order"],
+  "properties": {
+    "schema": {"const": "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/idea-queue-v1.json"},
+    "order": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"}}
+  }
+}

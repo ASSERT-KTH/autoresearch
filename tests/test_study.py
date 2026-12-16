@@ -1,0 +1,142 @@
+"""End to end on the toy study: init, loop, confirm, report, and osaudit silent at the end."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from autoresearch import _ledger, _study
+from autoresearch._report import report
+from autoresearch._run import osaudit
+
+from .conftest import Make, git
+
+
+def audit(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([*osaudit(), *args], cwd=root, capture_output=True, text=True,
+                          check=False)
+
+
+def test_init_is_audited_clean_and_idempotent(make_study: Make) -> None:
+    root = make_study()
+    line = _study.init(root)
+    assert line is not None and line["decision"] == "baseline"
+    assert line["noise_sd"] > 0 and line["threshold"] >= line["noise_sd"]
+    r = audit(root)
+    assert (r.returncode, r.stdout) == (0, "")
+    head = git(root, "rev-parse", "HEAD")
+    assert _study.init(root) is None
+    assert git(root, "rev-parse", "HEAD") == head
+
+
+def test_init_refuses_uncommitted_data(make_study: Make) -> None:
+    root = make_study()
+    (root / "data" / "val.jsonl").write_text("{}\n")
+    with pytest.raises(_study.StudyError, match="not clean"):
+        _study.init(root)
+
+
+def test_loop_records_every_attempt(make_study: Make, script3: list[dict[str, Any]]) -> None:
+    root = make_study(script3)
+    _study.init(root)
+    lines = _study.loop(root, iterations=4)
+    assert [x["decision"] for x in lines] == ["keep", "discard", "rejected", "rejected"]
+    assert lines[3]["reason"] == "no change"
+    ledger = _ledger.read(root)
+    assert len(ledger) == 5
+    assert git(root, "rev-parse", "refs/ar/attempts/1").strip() == lines[0]["commit"]
+    assert "DEGREE = 3" in (root / "train.py").read_text()
+    assert git(root, "status", "--porcelain") == ""
+    idea = (root / "ideas" / "try-degree-5.toml").read_text()
+    assert 'status = "started"' in idea and "attempt 2" in idea
+
+
+def test_loop_is_deterministic(make_study: Make, script3: list[dict[str, Any]],
+                               tmp_path: Path) -> None:
+    root = make_study(script3)
+    _study.init(root)
+    first = [(x["decision"], x["metric"]) for x in _study.loop(root, iterations=3)]
+    other = tmp_path / "again"
+    root.rename(other)
+    root = make_study(script3)
+    _study.init(root)
+    assert [(x["decision"], x["metric"]) for x in _study.loop(root, iterations=3)] == first
+
+
+def test_plateau_stops_the_loop(make_study: Make) -> None:
+    root = make_study([], **{"plateau = 8": "plateau = 2"})
+    _study.init(root)
+    assert len(_study.loop(root, iterations=5)) == 2
+
+
+def test_crash_is_recorded(make_study: Make) -> None:
+    from .conftest import train
+    root = make_study([{"write": {"train.py": train(DEGREE="undefined_name")}}])
+    _study.init(root)
+    (line,) = _study.loop(root, iterations=1)
+    assert line["decision"] == "crash" and line["metric"] is None
+
+
+def test_timeout_is_recorded(make_study: Make) -> None:
+    from .conftest import train
+    slow = train().replace("def fit(", "import time\ntime.sleep(5)\n\n\ndef fit(")
+    root = make_study([{"write": {"train.py": slow}}],
+                      **{"run_seconds = 120": "run_seconds = 1",
+                         "noise_seeds = 5": "noise_seeds = 2"})
+    _study.init(root)
+    (line,) = _study.loop(root, iterations=1)
+    assert line["decision"] == "timeout"
+
+
+def test_full_study_ends_with_silent_osaudit(make_study: Make,
+                                             script3: list[dict[str, Any]]) -> None:
+    root = make_study(script3)
+    _study.init(root)
+    _study.loop(root, iterations=3)
+    verdict = _study.confirm(root)
+    assert verdict.decision == "GO"
+    assert verdict.comparison["n"] == 10 and verdict.comparison["p_value"] < 0.01
+    code, out = report(root)
+    assert out == ""
+    assert code == 0
+    findings = json.loads(audit(root, "study", "--json").stdout)
+    assert findings == []
+    confirm = json.loads((root / "results" / "confirm.json").read_text())
+    assert confirm["provenance"]["mode"] == "confirmatory"
+    assert "DEGREE = 1" in (root / "arms" / "baseline" / "train.py").read_text()
+    r = subprocess.run([sys.executable, "-m", "autoresearch", "report"], cwd=root,
+                       capture_output=True, text=True, check=False)
+    assert (r.returncode, r.stdout) == (0, "")
+
+
+def test_confirm_refuses_without_keep(make_study: Make) -> None:
+    root = make_study([])
+    _study.init(root)
+    _study.loop(root, iterations=1)
+    with pytest.raises(_study.Refused, match="nothing to confirm"):
+        _study.confirm(root)
+
+
+def test_confirm_refused_when_holdout_was_explored(make_study: Make,
+                                                    script3: list[dict[str, Any]]) -> None:
+    """The negative case: the search read the confirmation data, so osaudit refuses it."""
+    root = make_study(script3[:1], **{
+        'explore = "data/val.jsonl"': 'explore = "data/test.jsonl"',
+        'confirm = "data/test.jsonl"': 'confirm = "data/val.jsonl"'})
+    _study.init(root)
+    _study.loop(root, iterations=1)
+    log = _study.log_path(root)
+    text = (root / log).read_text().replace('data_seen = ["data/test.jsonl"]',
+                                            'data_seen = ["data/test.jsonl", "data/val.jsonl"]')
+    (root / log).write_text(text)
+    git(root, "commit", "-qam", "the search also looked at val")
+    head = git(root, "rev-parse", "HEAD")
+    with pytest.raises(_study.Refused, match="data-reused"):
+        _study.confirm(root)
+    assert git(root, "rev-parse", "HEAD") == head  # nothing registered
+    assert git(root, "status", "--porcelain") == ""

@@ -1,0 +1,32 @@
+schema = "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/autoresearch-v1.json"
+
+[objective]
+metric = "score"            # key of the JSON object the run command prints
+direction = "max"
+min_delta = 0.001           # smallest gain worth keeping, before the noise floor
+
+[surface]
+mutable = ["train.py"]
+frozen = ["prepare.py", "experiments/eval.py", "data/*"]
+
+[run]
+command = ["python", "experiments/eval.py", "--seed", "{seed}", "{data}"]
+seeds_per_attempt = 1
+noise_seeds = 5
+confirm_seeds = 10
+
+[budget]
+run_seconds = 120
+iterations = 20
+plateau = 8
+
+[data]
+explore = "data/val.jsonl"
+confirm = "data/test.jsonl"
+
+[agent]
+backend = "claude-code"
+timeout_seconds = 900
+
+[confirm]
+alpha = 0.05

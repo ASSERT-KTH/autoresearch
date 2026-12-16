@@ -1,0 +1,121 @@
+"""`autoresearch.toml` (schema autoresearch-v1), loaded, validated and given its defaults."""
+
+from __future__ import annotations
+
+import tomllib
+from dataclasses import dataclass
+from fnmatch import fnmatch
+from pathlib import Path
+from typing import Any
+
+from ._schema import url, validate
+
+NAME = "autoresearch.toml"
+# Paths `ar` owns in a study: an attempt never changes them, whatever the surface says.
+OWNED = ("autoresearch.toml", "osaudit.toml", "REPORT.md", "experiments/ar_*.py", "ar/*",
+         "explore/*", "prereg/*", "results/*", "ideas/*", "arms/*")
+
+
+class ConfigError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Config:
+    root: Path
+    raw: dict[str, Any]
+
+    @property
+    def metric(self) -> str:
+        return str(self.raw["objective"]["metric"])
+
+    @property
+    def direction(self) -> str:
+        return str(self.raw["objective"]["direction"])
+
+    @property
+    def min_delta(self) -> float:
+        return float(self.raw["objective"]["min_delta"])
+
+    @property
+    def mutable(self) -> list[str]:
+        return list(self.raw["surface"]["mutable"])
+
+    @property
+    def frozen(self) -> list[str]:
+        return list(self.raw["surface"]["frozen"])
+
+    @property
+    def command(self) -> list[str]:
+        return list(self.raw["run"]["command"])
+
+    def run(self, key: str) -> int:
+        defaults = {"seeds_per_attempt": 1, "noise_seeds": 5, "confirm_seeds": 10}
+        return int(self.raw["run"].get(key, defaults[key]))
+
+    @property
+    def run_seconds(self) -> int:
+        return int(self.raw["budget"]["run_seconds"])
+
+    @property
+    def iterations(self) -> int:
+        return int(self.raw["budget"]["iterations"])
+
+    @property
+    def plateau(self) -> int | None:
+        p = self.raw["budget"].get("plateau")
+        return int(p) if p is not None else None
+
+    @property
+    def explore(self) -> str:
+        return str(self.raw["data"]["explore"])
+
+    @property
+    def confirm(self) -> str:
+        return str(self.raw["data"]["confirm"])
+
+    @property
+    def agent(self) -> dict[str, Any]:
+        return dict(self.raw["agent"])
+
+    @property
+    def guard(self) -> list[str] | None:
+        g = self.raw.get("guard")
+        return list(g["command"]) if g else None
+
+    @property
+    def alpha(self) -> float:
+        return float(self.raw.get("confirm", {}).get("alpha", 0.05))
+
+    def is_mutable(self, path: str) -> bool:
+        return any(fnmatch(path, g) for g in self.mutable) and not self.is_protected(path)
+
+    def is_protected(self, path: str) -> bool:
+        return any(fnmatch(path, g) for g in (*self.frozen, *OWNED))
+
+
+def load(root: Path) -> Config:
+    path = root / NAME
+    try:
+        raw = tomllib.loads(path.read_text())
+    except OSError as e:
+        raise ConfigError(f"{path}: {e.strerror}") from e
+    except tomllib.TOMLDecodeError as e:
+        raise ConfigError(f"{path}: {e}") from e
+    if raw.get("schema") != url("autoresearch-v1"):
+        raise ConfigError(f'{path}:1: schema must be "{url("autoresearch-v1")}"')
+    problems = validate(raw, "autoresearch-v1")
+    if problems:
+        raise ConfigError(f"{path}: " + "; ".join(problems))
+    cfg = Config(root, raw)
+    for d in (cfg.explore, cfg.confirm):
+        if not (root / d).is_file():
+            raise ConfigError(f"{path}: data file {d} does not exist")
+    if cfg.explore == cfg.confirm:
+        raise ConfigError(f"{path}: data.explore and data.confirm are the same file")
+    if not cfg.is_protected(cfg.confirm) or not cfg.is_protected(cfg.explore):
+        raise ConfigError(f"{path}: data.explore and data.confirm must be in surface.frozen")
+    joined = " ".join(cfg.command)
+    if "{seed}" not in joined or "{data}" not in joined:
+        raise ConfigError(f"{path}: run.command must contain {{seed}} and {{data}}")
+    return cfg

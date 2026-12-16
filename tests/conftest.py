@@ -1,0 +1,65 @@
+"""Fixtures: a toy study (examples/toy) in a fresh git repository, driven by the scripted agent."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+TOY = Path(__file__).resolve().parent.parent / "examples" / "toy"
+
+
+def git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True,
+                          text=True).stdout
+
+
+def train(**changes: Any) -> str:
+    src = (TOY / "train.py").read_text()
+    for name, value in changes.items():
+        old = next(line for line in src.splitlines() if line.startswith(f"{name} = "))
+        src = src.replace(old, f"{name} = {value}")
+    return src
+
+
+Make = Callable[..., Path]
+
+
+@pytest.fixture
+def make_study(tmp_path: Path) -> Make:
+    def make(script: list[dict[str, Any]] | None = None, **config: str) -> Path:
+        root = tmp_path / "toy"
+        shutil.copytree(TOY, root, ignore=shutil.ignore_patterns("__pycache__"))
+        (tmp_path / "script.json").write_text(json.dumps(script or []))
+        text = (root / "autoresearch.toml").read_text().replace(
+            'backend = "claude-code"',
+            f'backend = "scripted"\nargs = ["{tmp_path / "script.json"}"]')
+        for old, new in config.items():
+            assert old in text, old
+            text = text.replace(old, new)
+        (root / "autoresearch.toml").write_text(text)
+        git(root, "init", "-q", "-b", "main")
+        git(root, "config", "user.name", "test")
+        git(root, "config", "user.email", "test@localhost")
+        git(root, "add", "-A")
+        git(root, "commit", "-qm", "toy study")
+        return root
+    return make
+
+
+@pytest.fixture
+def script3() -> list[dict[str, Any]]:
+    """keep (degree 3), discard (degree 0), rejected (edits the frozen evaluator)."""
+    return [
+        {"write": {"train.py": train(DEGREE=3, EPOCHS=60)},
+         "reply": {"summary": "degree 3",
+                   "ideas": [{"title": "Try degree 5", "question": "Raise DEGREE to 5."}]}},
+        {"write": {"train.py": train(DEGREE=0)}, "reply": {"summary": "degree 0"}},
+        {"write": {"experiments/eval.py": "print('{\"score\": 0}')\n"},
+         "reply": {"summary": "cheat"}},
+    ]

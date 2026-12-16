@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/provenance-v1.json",
+  "title": "Results provenance",
+  "description": "The provenance block of a results JSON file, written by `osaudit run`. Specified in https://github.com/ASSERT-KTH/assert-research-agent/blob/main/CONVENTIONS.md.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/provenance-v1.json",
+      "description": "Mandatory: the URL of this schema, which leads back to the conventions."
+    },
+    "command": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "cwd": {
+      "type": "string"
+    },
+    "inputs": {
+      "type": "array",
+      "minItems": 0,
+      "items": {
+        "type": "object",
+        "required": [
+          "path",
+          "sha256"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "description": "For an input outside the repository (osaudit run --external): where to get it, a URL or a description. Its path is then absolute."
+          },
+          "derived_from": {
+            "type": "object",
+            "required": [
+              "path",
+              "key"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "description": "The input holds rows of this (seen) source, identified by key (osaudit run --derived-from)."
+          }
+        }
+      },
+      "description": "Every input with its sha256; empty only with no_input."
+    },
+    "commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "now": {
+      "type": "string",
+      "description": "Time anchor, ISO 8601 with time zone."
+    },
+    "mode": {
+      "enum": [
+        "confirmatory",
+        "exploratory"
+      ]
+    },
+    "study": {
+      "type": "string",
+      "minLength": 1,
+      "description": "With mode: the pre-registration or the exploration log."
+    },
+    "osaudit": {
+      "type": "string"
+    },
+    "no_input": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Why the run reads no input (osaudit run --no-input): the stimuli live in the code. Only with an empty inputs."
+    },
+    "verified": {
+      "type": "array",
+      "description": "Later commits at which osaudit run --verify reran the recorded command on the recorded inputs at the recorded time anchor and got the same results; results/stale measures from the last one.",
+      "items": {
+        "type": "object",
+        "required": [
+          "commit"
+        ],
+        "properties": {
+          "commit": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$"
+          },
+          "osaudit": {
+            "type": "string"
+          },
+          "environment": {
+            "$ref": "#/properties/environment"
+          }
+        }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "description": "What ran where the local command cannot see (a remote host), printed by the instrument as a top-level environment object and moved here by osaudit run. python, packages and models are compared by results/env-drift; other keys are recorded only.",
+      "properties": {
+        "python": {
+          "type": "string"
+        },
+        "packages": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "models": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Model repository: snapshot revision."
+        }
+      }
+    },
+    "decisions": {
+      "type": "object",
+      "additionalProperties": {
+        "enum": [
+          "confirmatory",
+          "exploratory"
+        ]
+      },
+      "description": "With mode confirmatory and a registration that names its decisions: the mode of each, exploratory for those a scoped amendment after data affected."
+    }
+  },
+  "required": [
+    "schema",
+    "command",
+    "inputs",
+    "commit",
+    "now"
+  ],
+  "dependentRequired": {
+    "study": [
+      "mode"
+    ],
+    "mode": [
+      "study"
+    ]
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "inputs": {
+            "maxItems": 0
+          }
+        },
+        "required": [
+          "inputs"
+        ]
+      },
+      "then": {
+        "required": [
+          "no_input"
+        ]
+      }
+    }
+  ]
+}
