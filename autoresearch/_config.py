@@ -13,7 +13,7 @@ from ._schema import url, validate
 NAME = "autoresearch.toml"
 # Paths `ar` owns in a study: an attempt never changes them, whatever the surface says.
 OWNED = ("autoresearch.toml", "osaudit.toml", "REPORT.md", "experiments/ar_*.py", "ar/*",
-         "explore/*", "prereg/*", "results/*", "ideas/*", "arms/*")
+         "explore/*", "prereg/*", "results/*", "ideas/*", "arms/*", "lit/*")
 
 
 class ConfigError(ValueError):
@@ -100,6 +100,22 @@ class Config:
     @property
     def agent(self) -> dict[str, Any]:
         return dict(self.raw["agent"])
+
+    @property
+    def novelty(self) -> dict[str, Any] | None:
+        """The `[novelty]` table: ideas are launched only once their claim survives a precheck
+        that `ar` verified. None: ideas are launched as proposed."""
+        n = self.raw.get("novelty")
+        if n is None:
+            return None
+        return {"min_papers": 3, "fresh_days": 7, "tries": 2, "max_vets": 3, "per_round": 3,
+                "search": [], **n}
+
+    def reader(self) -> Config:
+        """This configuration with the novelty reader as its agent (unset keys from [agent])."""
+        assert self.novelty is not None
+        raw = {**self.raw, "agent": {**self.raw["agent"], **self.novelty.get("reader", {})}}
+        return Config(self.root, raw)
 
     @property
     def guard(self) -> list[str] | None:

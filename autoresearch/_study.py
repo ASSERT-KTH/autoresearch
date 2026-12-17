@@ -28,7 +28,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
-from . import _gate, _git, _ideas, _ledger, _run, _workspace
+from . import _gate, _git, _ideas, _ledger, _run, _vet, _workspace
 from ._agents import backend as make_backend
 from ._agents._payload import build as build_payload
 from ._config import Config, load
@@ -168,8 +168,7 @@ def step(root: Path, agent: str | None = None) -> dict[str, Any]:
     _clean(root)
     n, base = len(lines), _git.head(root)
     best, threshold = _ledger.best(lines), float(base_line["threshold"])
-    queue = _ideas.queue(root)
-    idea_id = queue[0] if queue else None
+    idea_id = _ideas.first(root, lambda x: _vet.launchable(cfg, root, x))
     idea = _ideas.load(root, idea_id) if idea_id else None
     be = make_backend(cfg, agent)
     entry: dict[str, Any] = {"n": n, "round": _ledger.round_of(base_line), "base": base,

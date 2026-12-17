@@ -4,13 +4,13 @@ build-backend = "hatchling.build"
 
 [project]
 name = "autoresearch"
-version = "0.2.4"
+version = "0.3.0"
 description = "A research loop driven by code and structured data, whose every result passes osaudit"
 readme = "README.md"
 license = "MIT"
 authors = [{ name = "Martin Monperrus" }]
 requires-python = ">=3.13"
-dependencies = ["osaudit>=0.8.2", "jsonschema>=4"]
+dependencies = ["osaudit>=0.8.2", "jsonschema>=4", "curl_cffi>=0.7", "pypdf>=4"]
 keywords = ["autoresearch", "open science", "pre-registration", "coding agents", "osaudit"]
 
 [project.optional-dependencies]
@@ -23,7 +23,7 @@ ar = "autoresearch._cli:main"
 packages = ["autoresearch"]
 
 [tool.hatch.build.targets.sdist]
-include = ["autoresearch/", "tests/", "README.md", "LICENSE", "pyproject.toml"]
+include = ["autoresearch/", "scripts/", "tests/", "README.md", "LICENSE", "pyproject.toml"]
 
 [tool.ruff]
 line-length = 100

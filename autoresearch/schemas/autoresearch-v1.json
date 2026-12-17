@@ -237,6 +237,95 @@
           "default": 0.05
         }
       }
+    },
+    "novelty": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Novelty before design: an idea that would make a new claim (purpose open-question, explanation, external-validity) is launched only once a reader agent's precheck of its claim survives and `ar` verified it: every cited paper fetched from a full-text URL agents can read, every quote found in it (idea-v1 precheck).",
+      "properties": {
+        "min_papers": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 3,
+          "description": "Papers read in full a precheck cites, unless its verdict is `novel to our knowledge`."
+        },
+        "fresh_days": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 7,
+          "description": "A precheck older than this is redone before launch."
+        },
+        "tries": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 2,
+          "description": "Reader turns per vet: a refused precheck goes back to the reader with what was refused."
+        },
+        "max_vets": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 3,
+          "description": "Vets of one idea before it is dropped as unverifiable."
+        },
+        "per_round": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 3,
+          "description": "Ideas `ar forever` vets before each loop."
+        },
+        "search": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "Search commands the reader runs with a query as last argument (e.g. [\"python3\", \"/path/paper_search.py\"] for Semantic Scholar), besides its own web search."
+        },
+        "reader": {
+          "type": "object",
+          "description": "The reader agent: keys of [agent] (backend, binary, args, timeout_seconds, sandbox, writable) overriding it.",
+          "properties": {
+            "backend": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A coding-agent backend of `ar` (claude-code, scripted)."
+            },
+            "binary": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The backend's executable, when not the default."
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Passed through to the backend's command line."
+            },
+            "timeout_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 900
+            },
+            "sandbox": {
+              "type": "boolean",
+              "default": true,
+              "description": "Run the agent under bubblewrap, writes confined to its worktree."
+            },
+            "writable": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "Directories the sandboxed agent may write besides its workspace and its state directories (~ is expanded): what the agent's own tooling writes elsewhere."
+            }
+          }
+        }
+      }
     }
   }
 }

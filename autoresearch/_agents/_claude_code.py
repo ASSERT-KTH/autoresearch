@@ -102,7 +102,8 @@ class ClaudeCode:
         argv = self.argv(worktree, _payload.prompt(payload))
         out_dir = transcripts_dir(self.cfg.root)
         out_dir.mkdir(parents=True, exist_ok=True)
-        transcript = out_dir / f"attempt-{payload['attempt']}.json"
+        label = payload.get("label") or f"attempt-{payload['attempt']}"
+        transcript = out_dir / f"{label}.json"
         try:
             r = subprocess.run(argv, cwd=worktree, capture_output=True, text=True,
                                timeout=timeout, check=False, stdin=subprocess.DEVNULL,

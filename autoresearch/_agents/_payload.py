@@ -32,6 +32,8 @@ def build(cfg: Config, n: int, lines: list[dict[str, Any]], idea: dict[str, Any]
 
 
 def prompt(payload: dict[str, Any]) -> str:
+    if payload.get("task") == "novelty":
+        return novelty_prompt(payload)
     o = payload["objective"]
     header = (
         f"Automated research loop, attempt {payload['attempt']}. "
@@ -39,5 +41,22 @@ def prompt(payload: dict[str, Any]) -> str:
         f"`{o['metric']}` ({o['direction']}) beats {payload['best']:.6g} by more than "
         f"{payload['keep_threshold']:.3g} when `measure.command` runs on `measure.data`. "
         "Do not commit. End with one JSON object matching `reply_schema`. Payload:\n"
+    )
+    return header + json.dumps(payload, indent=1)
+
+
+def novelty_prompt(payload: dict[str, Any]) -> str:
+    header = (
+        "Novelty check, before any experiment is designed. Is `idea.claim` already known? "
+        "Search the literature with every engine you can use: each command in `search` "
+        "(QUERY replaced by your query) and your own web search, with several queries. Read "
+        "the closest open-access papers in full, each from a URL of a type in `readable` "
+        "(never an abstract page); give at least `min_papers` of them, unless none is close "
+        "(verdict `novel to our knowledge`). For each paper, `quotes` are passages copied "
+        "verbatim from the text at its `url`: they are checked by fetching it, and a precheck "
+        "with one missing quote is refused. Verdict: one or two labels of the scale in "
+        "`reply_schema`. With `known, new setting`, add `rewrite`: the claim restated as its "
+        "delta, in one sentence. `refused` lists what was refused in your previous turn. Edit "
+        "no file. End with one JSON object matching `reply_schema`. Payload:\n"
     )
     return header + json.dumps(payload, indent=1)

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import tomllib
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -53,6 +54,8 @@ def add(root: Path, proposed: list[Any], origin: str) -> tuple[list[str], list[s
                "title": p.get("title"), "question": p.get("question"),
                "purpose": "open-question", "status": "open",
                "added": date.today().isoformat(), "origin": [origin]}
+        if isinstance(p.get("claim"), str):
+            doc["claim"] = p["claim"]
         errs = validate(doc, "idea-v1")
         if errs:
             problems.append(f"idea {i}: " + "; ".join(errs))
@@ -63,6 +66,11 @@ def add(root: Path, proposed: list[Any], origin: str) -> tuple[list[str], list[s
         written.append(ident)
     write_queue(root, queue(root) + written)
     return written, problems
+
+
+def first(root: Path, ok: Callable[[dict[str, Any]], bool]) -> str | None:
+    """The first queued idea that `ok` accepts (launchable), or None."""
+    return next((i for i in queue(root) if ok(load(root, i))), None)
 
 
 def start(root: Path, idea: str, experiment: str, note: str) -> None:

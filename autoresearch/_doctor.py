@@ -10,14 +10,16 @@ import math
 import shutil
 import subprocess
 import tempfile
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import _git, _run, _workspace
+from . import _git, _lit, _run, _vet, _workspace
 from ._agents._claude_code import agent_env
 from ._config import Config, ConfigError, load
 
 OSAUDIT_MIN = (0, 8, 2)
+PROBE_PAPER = "https://arxiv.org/html/1706.03762"
 SCHEMA = "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/autoresearch-v1.json"
 
 
@@ -76,7 +78,35 @@ def check(root: Path) -> list[Finding]:
                 f.rule == "doctor/sandbox" for f in out):
             out.append(Finding("doctor/sandbox", "bwrap (bubblewrap) not found",
                                "install bubblewrap, or set agent.sandbox = false"))
+    if cfg.novelty is not None:
+        out += _novelty(cfg, root)
     out += _osaudit()
+    return out
+
+
+def _novelty(cfg: Config, root: Path) -> list[Finding]:
+    """The reader runs, its search commands answer, `ar` fetches a paper; every idea that
+    passed a precheck still matches what `ar` verified."""
+    out = [Finding("doctor/search", problem, "fix the command in novelty.search")
+           for problem in _vet.search_probe(cfg)]
+    try:
+        _lit.fetch(PROBE_PAPER)
+    except _lit.LitError as e:
+        out.append(Finding("doctor/fetch", f"ar cannot fetch a paper: {e}",
+                           "allow ar network access to arxiv.org"))
+    reader = cfg.reader()
+    if reader.agent["backend"] == "claude-code":
+        binary = str(reader.agent.get("binary", "claude"))
+        found = _agent_probe(binary) or _agent_turn(reader, root)
+        out += [Finding("doctor/reader", f.message, f.fix) for f in found]
+    for p in sorted((root / "ideas").glob("*.toml")):
+        if p.name == "queue.toml":
+            continue
+        idea = tomllib.loads(p.read_text())
+        if "verified" in idea.get("precheck", {}):
+            for problem in _vet.check(root, idea):
+                out.append(Finding("doctor/precheck", f"ideas/{p.name}: {problem}",
+                                   f"ar vet {idea['id']} (a precheck is written by ar only)"))
     return out
 
 

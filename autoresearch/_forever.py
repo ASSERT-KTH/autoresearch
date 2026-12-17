@@ -17,7 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import _git, _ledger, _study
+from . import _git, _ledger, _study, _vet
 from ._config import load
 from ._report import report
 
@@ -45,6 +45,8 @@ def forever(root: Path, rounds: int | None = None, agent: str | None = None,
     while rounds is None or len(verdicts) < rounds:
         if attempts is not None and made >= attempts:
             break
+        for o in _vet.vet_pending(root, agent=None):
+            say(o.line())
         left = None if attempts is None else attempts - made
         for x in _study.loop(root, iterations=min(filter(None, [left, load(root).iterations])),
                              agent=agent):

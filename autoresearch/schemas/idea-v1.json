@@ -23,9 +23,41 @@
     "experiment": {"type": "string", "description": "The experiment id that runs it (status started or done)."},
     "answered_by": {"type": "string", "description": "Link to the findings section that answers it (status done)."},
     "reason": {"type": "string", "description": "Why it was dropped (status dropped)."},
-    "notes": {"type": "string"}
+    "notes": {"type": "string"},
+    "claim": {"type": "string", "minLength": 20, "description": "The claim the experiment would make if it came out as hoped, in one sentence, specific enough to search for (setting, quantity, direction). Required with a precheck."},
+    "precheck": {"$ref": "#/$defs/precheck"}
+  },
+  "$defs": {
+    "precheck": {
+      "type": "object", "additionalProperties": false,
+      "required": ["date", "by", "engines", "queries", "papers", "verdict", "known", "ours"],
+      "description": "The novelty check of `claim`, done before the idea is designed, not at write-up: a live search, the closest open-access papers read in full, and a verdict on the novelty scale. The claim survives iff a verdict label is none of `known`, `known, new setting`, `new method, known result`; an open idea of purpose open-question, explanation or external-validity is launched only once its claim survives.",
+      "properties": {
+        "date": {"type": "string", "format": "date", "description": "The day of the search."},
+        "by": {"type": "string", "minLength": 1, "description": "Who searched and read: the agent or person, by name."},
+        "engines": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "description": "The search engines used (e.g. semantic-scholar, web)."},
+        "queries": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+        "papers": {"type": "array", "description": "The closest open-access papers, each read in full. Empty only with the verdict `novel to our knowledge` after a search that found no candidate.", "items": {
+          "type": "object", "additionalProperties": false, "required": ["ref", "url", "read_on", "location", "quotes"],
+          "properties": {
+            "ref": {"type": "string", "minLength": 1, "description": "arXiv id, DOI or URL of the paper."},
+            "url": {"type": "string", "pattern": "^https?://", "description": "The full text read (HTML or PDF), never an abstract page."},
+            "read_on": {"type": "string", "format": "date"},
+            "location": {"type": "string", "minLength": 1, "description": "Section, equation, table or appendix of the closest matching claim, or 'no matching claim'."},
+            "quotes": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 40}, "description": "Verbatim passages of the full text at `url`: the closest matching claim, or with 'no matching claim' a passage showing what the paper does. A verifier fetches `url` and finds each quote."}}}},
+        "verdict": {"type": "array", "minItems": 1, "maxItems": 2, "uniqueItems": true, "items": {"enum": ["known", "known, new setting", "known, first measurement", "known effect, new control", "known method, new result", "new method, known result", "novel to our knowledge", "contradicts"]}, "description": "One or two labels of the novelty scale."},
+        "known": {"type": "string", "minLength": 1, "description": "What the closest paper shows, with the location of the matching claim; 'nothing found' for novel to our knowledge."},
+        "ours": {"type": "string", "minLength": 1, "description": "The delta in one sentence: the only part the experiment may present as new."},
+        "verified": {"type": "object", "additionalProperties": false, "required": ["by", "at", "texts", "digest"], "description": "Written by a verifier, never by hand: every quote was found in the text it fetched from its paper's url.", "properties": {
+          "by": {"type": "string", "minLength": 1, "description": "The verifier and its version, e.g. `ar 0.3.0`."},
+          "at": {"type": "string", "format": "date-time"},
+          "texts": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["url", "sha256"], "properties": {"url": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}}, "description": "The text extracted from each url, by its sha256."},
+          "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "sha256 of the precheck without `verified`, as canonical JSON (sorted keys, separators , and :): an edit after verification shows."}}}
+      }
+    }
   },
   "allOf": [
+    {"if": {"required": ["precheck"]}, "then": {"required": ["claim"]}},
     {"if": {"properties": {"status": {"const": "started"}}, "required": ["status"]}, "then": {"required": ["experiment"]}},
     {"if": {"properties": {"status": {"const": "done"}}, "required": ["status"]}, "then": {"required": ["answered_by"]}},
     {"if": {"properties": {"status": {"const": "dropped"}}, "required": ["status"]}, "then": {"required": ["reason"]}},

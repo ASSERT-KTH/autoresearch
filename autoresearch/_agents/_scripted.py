@@ -2,6 +2,7 @@
 
 `agent.args = ["SCRIPT.json"]`; the script is a list, item k for attempt k+1:
 {"write": {PATH: CONTENT}, "delete": [PATH], "reply": {...}}. Past the end, nothing changes.
+A reader's script is an object: idea id -> list of steps, item k for its try k+1.
 """
 
 from __future__ import annotations
@@ -24,6 +25,12 @@ class Scripted:
         self.script = json.loads(Path(args[0]).read_text())
 
     def run(self, worktree: Path, payload: dict[str, Any], timeout: int) -> AgentRun:
+        if isinstance(self.script, dict):
+            steps = self.script.get(payload["idea"]["id"], [])
+            k = payload["try"] - 1
+            if k >= len(steps):
+                return AgentRun(False, "script exhausted")
+            return AgentRun(True, "", steps[k].get("reply", {}))
         k = payload["attempt"] - 1
         if k >= len(self.script):
             return AgentRun(True, "script exhausted", {"summary": "no change"})

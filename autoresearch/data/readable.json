@@ -1,0 +1,85 @@
+{
+ "source": "https://github.com/monperrus/webfetch-papers",
+ "commit": "d7f1e6750fef7b2c1374ceec1ffefebcc1e7662e",
+ "rule": "FULL_TEXT for an agent; HTTP 200 and >= 50000 bytes for curl_cffi",
+ "readable": [
+  {
+   "provider": "ACL Anthology",
+   "url_type": "PDF",
+   "pattern": "^https?://aclanthology\\.org/[^/]+\\.pdf$",
+   "agents": [
+    "claude",
+    "codex"
+   ],
+   "example": "https://aclanthology.org/2023.acl-long.1.pdf"
+  },
+  {
+   "provider": "F1000Research",
+   "url_type": "full-text page",
+   "pattern": "^https?://f1000research\\.com/articles/\\d+-\\d+(/v\\d+)?$",
+   "agents": [
+    "codex"
+   ],
+   "example": "https://f1000research.com/articles/9-58"
+  },
+  {
+   "provider": "Internet Archive",
+   "url_type": "PDF direct",
+   "pattern": "^https?://archive\\.org/download/[^/]+/[^/]+\\.pdf$",
+   "agents": [
+    "claude"
+   ],
+   "example": "https://archive.org/download/cesarano2026-ai-agents-decline-free-beer-sigbovik/FULLTEXT01.pdf"
+  },
+  {
+   "provider": "NeurIPS",
+   "url_type": "PDF",
+   "pattern": "^https?://(proceedings|papers)\\.neurips\\.cc/paper_files/paper/\\d+/file/[^/]+\\.pdf$",
+   "agents": [
+    "claude",
+    "codex"
+   ],
+   "example": "https://proceedings.neurips.cc/paper_files/paper/2017/file/3f5ee243547dee91fbd053c1c4a845aa-Paper.pdf"
+  },
+  {
+   "provider": "PLOS ONE",
+   "url_type": "full-text page",
+   "pattern": "^https?://journals\\.plos\\.org/plosone/article\\?id=10\\.",
+   "agents": [
+    "claude",
+    "codex"
+   ],
+   "example": "https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0230068"
+  },
+  {
+   "provider": "ar5iv",
+   "url_type": "full-text HTML",
+   "pattern": "^https?://ar5iv(\\.labs)?\\.arxiv\\.org/html/[^/?#]+",
+   "agents": [
+    "claude",
+    "codex"
+   ],
+   "example": "https://ar5iv.labs.arxiv.org/html/1706.03762"
+  },
+  {
+   "provider": "arXiv",
+   "url_type": "PDF",
+   "pattern": "^https?://(www\\.)?arxiv\\.org/pdf/[^?#]+",
+   "agents": [
+    "claude",
+    "codex"
+   ],
+   "example": "https://arxiv.org/pdf/1706.03762"
+  },
+  {
+   "provider": "arXiv",
+   "url_type": "full-text HTML",
+   "pattern": "^https?://(www\\.)?arxiv\\.org/html/[^/?#]+",
+   "agents": [
+    "claude",
+    "codex"
+   ],
+   "example": "https://arxiv.org/html/1706.03762"
+  }
+ ]
+}

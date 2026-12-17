@@ -24,7 +24,11 @@ REPLY_SCHEMA: dict[str, Any] = {
         "ideas": {"type": "array", "items": {
             "type": "object", "required": ["title", "question"],
             "properties": {"title": {"type": "string", "maxLength": 100},
-                           "question": {"type": "string"}}}},
+                           "question": {"type": "string"},
+                           "claim": {"type": "string", "minLength": 20, "description":
+                                     "the claim it would make if it came out as hoped, one "
+                                     "sentence (setting, quantity, direction): it is checked "
+                                     "against the literature before the idea is tried"}}}},
     },
 }
 

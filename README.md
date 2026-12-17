@@ -84,6 +84,14 @@ command = ["python", "-m", "pytest", "-q"]
 
 [confirm]
 alpha = 0.05
+
+[novelty]                   # optional: novelty before design (see "Novelty first")
+min_papers = 3              # papers read in full a precheck cites, unless novel to our knowledge
+fresh_days = 7              # an older precheck is redone before launch
+search = [["python3", "/path/to/scholar-harvest/paper_search.py"]]  # Semantic Scholar, + web
+
+[novelty.reader]            # the reader agent: keys of [agent] overriding it
+timeout_seconds = 1500
 ```
 
 The held-out data must be new observations: never derived from data a run has read, or osaudit refuses the confirmation (`study/data-reused`, `study/derived-undeclared`).
@@ -95,12 +103,13 @@ Without `{round}` in `data.confirm` the study has one round, and `ar forever` st
     ar new toy DIR   a ready study (the toy example) in a new repository DIR
     ar doctor        what stops `ar forever` from running unattended; silent when ready
     ar init          instruments, osaudit.toml, exploration log; round 0's baseline
-    ar step          one attempt
+    ar vet [IDEA]    novelty before design: launchable, rewritten as its delta, or dropped
+    ar step          one attempt (the first launchable idea of the queue)
     ar loop          attempts until budget.iterations, or budget.plateau without a keep
     ar confirm       pre-register and run the round's best vs its baseline on its held-out data
     ar report        results/search.json, ar/experiment.toml, REPORT.md; then osaudit
     ar next          the next round: fresh held-out data, a new baseline
-    ar forever       loop, confirm, report, push, next, until the question is exhausted (--rounds N, --attempts N)
+    ar forever       vet, loop, confirm, report, push, next, until the question is exhausted (--rounds N, --attempts N)
     ar service       install | print | status | uninstall
 
 One line per attempt (`attempt 2: discard -0.954731 (delta -0.942216 vs threshold 0.0104527)`), `--json` for objects, nothing when there is nothing to say.
@@ -113,6 +122,27 @@ Exit status: 0 done, 1 refused (a finding; the service is not restarted), 2 cann
 - `ar confirm` (round k) snapshots the round's best and its baseline as `arms/r<k>-best/` and `arms/r<k>-baseline/`, and writes `prereg/<date>-autoresearch-r<k>.md` (hypothesis, data, statistic, alpha, m = 1, go/stop/disaster). It checks the registration with `osaudit run --prereg --dry-run`; if osaudit refuses, nothing is committed. It then commits the registration and runs the two arms, paired by seed, on `data.confirm` for round k: a one-sided exact sign-flip test, GO iff p < alpha and the mean difference is positive. The result depends on the snapshots, not on the model as it is now, so it stays fresh in later rounds.
 - `ar report` summarizes the ledger in `results/search.json`, writes `ar/experiment.toml` ([experiment-v1](autoresearch/schemas/experiment-v1.json), one verdict per round) and `REPORT.md`, whose every number is a results value, and runs `osaudit`.
 - `ar next` writes round k+1's held-out data with `data.holdout_command`, adds it to the exploration log's `holdout`, commits it, and measures the new baseline.
+
+## Novelty first
+
+With `[novelty]`, an idea that would make a new claim (purpose `open-question`, `explanation`, `external-validity`; every idea the agent proposes) states its `claim` in one sentence, and is tried only once that claim survives a literature check that `ar` verifies. Checking before design, not at write-up, spends one reader turn per idea instead of the compute of an experiment whose result a paper already has.
+
+- `ar vet` gives the claim to a reader agent (`[novelty.reader]`, a separate session from the proposer: an idea is never graded by its author). The reader searches with the `novelty.search` commands and its own web search, reads the closest open-access papers in full, and replies with an idea-v1 `precheck`: queries, papers (full-text `url`, `location`, verbatim `quotes`), a verdict on the novelty scale, `known` and `ours`.
+- `ar` trusts the evidence, not the reader. It refuses a precheck unless:
+  - it is valid and dated within `fresh_days`;
+  - it cites `min_papers` papers, unless the verdict is `novel to our knowledge`;
+  - every `url` is of a type that agents read in full and `ar` can fetch (`autoresearch/data/readable.json`, vendored from [webfetch-papers](https://github.com/monperrus/webfetch-papers) by `scripts/vendor_readable.py`: arXiv HTML and PDF, ar5iv, ACL Anthology, NeurIPS, PLOS ONE, F1000Research, Internet Archive), never an abstract page;
+  - `ar` fetched it itself, its text is at least 15,000 characters, and every quote is in that text. Matching ignores Unicode compatibility forms, typographic quotes and dashes, whitespace and line-end hyphenation.
+
+  A refused precheck goes back to the reader with the refusals (`novelty.tries` turns).
+- A verified precheck is written into the idea with `verified`: the sha256 of each text, kept as `lit/<sha256>.txt`, and the digest of the precheck. `ar doctor` finds a precheck edited after verification, or one whose texts no longer hold its quotes (`doctor/precheck`).
+- The verdict decides:
+  - a label outside `known`, `known, new setting` and `new method, known result`: the idea is launchable;
+  - `known, new setting`: the idea is dropped, and the reader's `rewrite` (the claim restated as its delta) becomes a new idea, vetted in its turn;
+  - anything else: the idea is dropped with its verdict.
+
+  After `novelty.max_vets` refused vets, an idea is dropped as unverifiable.
+- `ar step` launches the first launchable idea of the queue; `ar forever` vets `novelty.per_round` pending ideas before each loop.
 
 ## Coding agents
 

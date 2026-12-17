@@ -3,12 +3,14 @@
     ar new toy DIR   a ready study (the toy example) in a new repository DIR
     ar doctor        what stops `ar forever` from running unattended; silent when ready
     ar init          instruments, osaudit.toml, exploration log; round 0's baseline
+    ar vet [IDEA]    novelty before design: a reader checks the idea's claim, ar verifies its
+                     quotes in the papers it fetches; launchable, rewritten or dropped
     ar step          one attempt: agent edit, gate, run through osaudit, keep or discard, ledger
     ar loop          steps until budget.iterations, or budget.plateau attempts without a keep
     ar confirm       pre-register and run the round's best vs its baseline on held-out data
     ar report        results/search.json, ar/experiment.toml, REPORT.md; then osaudit
     ar next          the next round: fresh held-out data, a new baseline
-    ar forever       loop, confirm, report, push, next: without end
+    ar forever       vet, loop, confirm, report, push, next: until the question is exhausted
     ar service       install|print|status|uninstall `ar forever` as a systemd user service
 
 Silent when there is nothing to say; one line per attempt; `--json` for objects.
@@ -30,7 +32,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
-from . import __version__, _doctor, _forever, _report, _service, _study
+from . import __version__, _doctor, _forever, _report, _service, _study, _vet
 from ._config import ConfigError
 from ._git import GitError
 
@@ -48,6 +50,9 @@ def parser() -> argparse.ArgumentParser:
     new.add_argument("dir", type=Path)
     sub.add_parser("doctor", help="what stops `ar forever`; silent when ready")
     sub.add_parser("init", help="prepare the study and measure the baseline")
+    vet = sub.add_parser("vet", help="check ideas' claims against the literature ([novelty])")
+    vet.add_argument("idea", nargs="?", help="one idea id (default: the pending ones)")
+    vet.add_argument("--agent", help="reader backend, overriding novelty.reader.backend")
     for name in ("step", "loop", "forever"):
         s = sub.add_parser(name, help={"step": "one attempt", "loop": "many attempts",
                                        "forever": "rounds without end"}[name])
@@ -125,6 +130,12 @@ def _dispatch(a: argparse.Namespace, root: Path) -> int:
         if line is not None and a.json:
             print(json.dumps(line))
         return 0
+    if a.cmd == "vet":
+        outcomes = ([_vet.vet(root, a.idea, a.agent)] if a.idea
+                    else _vet.vet_pending(root, agent=a.agent))
+        for o in outcomes:
+            print(json.dumps(asdict(o)) if a.json else o.line(), flush=True)
+        return 1 if any(o.status == "refused" for o in outcomes) else 0
     if a.cmd in ("step", "loop"):
         lines = ([_study.step(root, a.agent)] if a.cmd == "step"
                  else _study.loop(root, a.iterations, a.agent))
