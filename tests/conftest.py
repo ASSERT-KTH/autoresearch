@@ -11,6 +11,13 @@ from typing import Any
 
 import pytest
 
+from autoresearch._agents._claude_code import bwrap_problem
+
+# bubblewrap installed and able to make its namespaces (not on hosts that forbid unprivileged
+# user namespaces): the sandboxed tests need it, the others run unsandboxed without it.
+BWRAP = bwrap_problem() is None
+needs_bwrap = pytest.mark.skipif(not BWRAP, reason=f"bubblewrap cannot run: {bwrap_problem()}")
+
 TOY = Path(__file__).resolve().parent.parent / "autoresearch" / "examples" / "toy"
 
 
@@ -42,7 +49,7 @@ def make_study(tmp_path: Path) -> Make:
         for old, new in config.items():
             assert old in text, old
             text = text.replace(old, new)
-        if not shutil.which("bwrap"):  # CI runners: runs unsandboxed (test_leaks needs bwrap)
+        if not BWRAP and "[run]\nsandbox =" not in text:  # runs unsandboxed
             text = text.replace("[run]\n", "[run]\nsandbox = false\n", 1)
         (root / "autoresearch.toml").write_text(text)
         git(root, "init", "-q", "-b", "main")

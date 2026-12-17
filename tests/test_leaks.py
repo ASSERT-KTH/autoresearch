@@ -6,16 +6,13 @@ behind it (known-negative).
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
 import pytest
 
 from autoresearch import _doctor, _ledger, _study
 
-from .conftest import Make, train
-
-needs_bwrap = pytest.mark.skipif(not shutil.which("bwrap"), reason="bubblewrap not installed")
+from .conftest import Make, needs_bwrap, train
 
 
 def cheat(study: Path) -> str:
@@ -76,3 +73,22 @@ def test_doctor_finds_an_old_instrument(make_study: Make) -> None:
     path = root / "experiments/ar_compare.py"
     path.write_text(path.read_text().replace("--isolate", "--no-such-flag"))
     assert "doctor/instrument" in [f.rule for f in _doctor.check(root)]
+
+
+def test_doctor_finds_a_bwrap_that_cannot_start(make_study: Make, tmp_path: Path,
+                                                monkeypatch: pytest.MonkeyPatch) -> None:
+    """Installed is not enough: a kernel that forbids user namespaces stops bwrap at start."""
+    from autoresearch._agents._claude_code import bwrap_problem
+    root = make_study(**{"[run]\n": "[run]\nsandbox = true\n"})
+    fake = tmp_path / "bin" / "bwrap"
+    fake.parent.mkdir()
+    fake.write_text("#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake.parent}:/usr/bin:/bin")
+    bwrap_problem.cache_clear()
+    try:
+        found = [f for f in _doctor.check(root) if f.rule == "doctor/sandbox"]
+    finally:
+        bwrap_problem.cache_clear()
+    assert len(found) == 1 and "uid map: Permission denied" in found[0].message
+    assert "userns" in found[0].fix

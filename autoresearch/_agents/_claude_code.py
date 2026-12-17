@@ -14,6 +14,7 @@ import os
 import shutil
 import subprocess
 import sys
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,28 @@ def agent_env() -> dict[str, str]:
     env["PATH"] = os.pathsep.join(p for p in env.get("PATH", "").split(os.pathsep)
                                   if p not in own)
     return env
+
+
+@cache
+def bwrap_problem() -> str | None:
+    """Why bubblewrap cannot sandbox here, or None. Found is not enough: a kernel that forbids
+    unprivileged user namespaces (AppArmor on Ubuntu 23.10 and later) makes it fail at start."""
+    if not shutil.which("bwrap"):
+        return "bwrap (bubblewrap) not found"
+    try:
+        r = subprocess.run(["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+                            "--unshare-pid", "true"], capture_output=True, text=True,
+                           timeout=60, check=False)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return f"bwrap cannot run: {e}"
+    if r.returncode != 0:
+        tail = (r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1][:200]
+        return f"bwrap cannot create its namespaces: {tail}"
+    return None
+
+
+BWRAP_FIX = ("install bubblewrap and let it create user namespaces (Ubuntu 23.10 and later: an "
+             "AppArmor profile granting `userns` to /usr/bin/bwrap)")
 
 
 def transcripts_dir(study: Path) -> Path:
@@ -78,8 +101,8 @@ class ClaudeCode:
                "--dangerously-skip-permissions", *self.args]
         if not self.sandboxed:
             return cmd
-        if not shutil.which("bwrap"):
-            raise RuntimeError("agent.sandbox needs bubblewrap (bwrap); or set sandbox = false")
+        if (why := bwrap_problem()) is not None:
+            raise RuntimeError(f"agent.sandbox needs bubblewrap: {why}; or set sandbox = false")
         hidden = [*worktree.glob(self.cfg.holdout_glob), *self.cfg.root.glob(self.cfg.holdout_glob)]
         masked = [self.cfg.root / ".git"]
         return [*sandbox(worktree, hidden, masked, Path.home(), self.writable), *cmd]

@@ -17,7 +17,7 @@ from autoresearch._agents._claude_code import ClaudeCode
 from autoresearch._agents._payload import build, prompt
 from autoresearch._config import load
 
-from .conftest import Make
+from .conftest import BWRAP, Make, needs_bwrap
 
 # A fake claude: records its argv, edits train.py, tries to write outside its worktree and to
 # read the held-out data, and replies like `claude -p --output-format json`.
@@ -100,7 +100,7 @@ def test_claude_code_unsandboxed_attempt(make_study: Make, tmp_path: Path, visib
     outside.unlink(missing_ok=True)
 
 
-@pytest.mark.skipif(not shutil.which("bwrap"), reason="needs bubblewrap")
+@needs_bwrap
 def test_sandbox_confines_writes_and_hides_holdout(make_study: Make, tmp_path: Path,
                                                    visible: Path,
                                                    monkeypatch: pytest.MonkeyPatch) -> None:
@@ -115,7 +115,7 @@ def test_sandbox_confines_writes_and_hides_holdout(make_study: Make, tmp_path: P
     assert line["decision"] == "keep"
 
 
-@pytest.mark.skipif(not shutil.which("bwrap"), reason="needs bubblewrap")
+@needs_bwrap
 def test_sandbox_argv_paths_are_absolute(make_study: Make, tmp_path: Path,
                                          monkeypatch: pytest.MonkeyPatch) -> None:
     """`ar --root .` (the default) must still hide the held-out data by an absolute path."""
@@ -161,7 +161,7 @@ def test_writable_paths_are_bound(make_study: Make, tmp_path: Path) -> None:
     extra.mkdir()
     root = make_study(**{'backend = "scripted"': 'backend = "claude-code"\n'
                                                  f'writable = ["{extra}"]'})
-    argv = ClaudeCode(load(root)).argv(tmp_path / "wt-x", "hi") if shutil.which("bwrap") else []
+    argv = ClaudeCode(load(root)).argv(tmp_path / "wt-x", "hi") if BWRAP else []
     if argv:
         i = argv.index(str(extra))
         assert argv[i - 1] == "--bind" and argv[i + 1] == str(extra)
