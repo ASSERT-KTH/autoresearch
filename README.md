@@ -17,6 +17,7 @@ When asked to "set up autoresearch", run these steps in the repository you were 
 
        uv tool install git+https://github.com/ASSERT-KTH/autoresearch
        ar --version && git --version && bwrap --version && claude --version
+       bwrap --ro-bind / / true    # fails where user namespaces are forbidden (Ubuntu 23.10+ AppArmor)
 
 2. Write `autoresearch.toml` at the repository root. The schema is [autoresearch-v1](autoresearch/schemas/autoresearch-v1.json); the annotated example is below. Choose:
    - `objective.metric`: a number that the repository's evaluation prints as a JSON key;

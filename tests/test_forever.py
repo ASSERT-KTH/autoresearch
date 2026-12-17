@@ -12,7 +12,7 @@ from autoresearch import _doctor, _ledger, _service, _study
 from autoresearch._forever import forever
 from autoresearch._run import osaudit
 
-from .conftest import Make, git, train
+from .conftest import BWRAP, Make, git, train
 
 TWO_ROUNDS = [  # attempt n is item n-1; round 1 starts with a baseline at n = 3 (plateau = 1)
     {"write": {"train.py": train(DEGREE=3, EPOCHS=5)}},
@@ -108,6 +108,8 @@ def test_new_toy_is_ready(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     root = tmp_path / "study"
     text = (root / "autoresearch.toml").read_text().replace(
         'backend = "claude-code"', 'backend = "claude-code"\nbinary = "/bin/true"\nsandbox = false')
+    if not BWRAP:
+        text = text.replace("[run]\n", "[run]\nsandbox = false\n", 1)
     (root / "autoresearch.toml").write_text(text)
     git(root, "commit", "-qam", "test binary")
     assert [f.line() for f in _doctor.check(root)] == []

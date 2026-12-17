@@ -13,6 +13,10 @@ jobs:
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
         with:
           python-version: "3.14"
+      - name: bubblewrap, able to make user namespaces (the sandboxed tests skip without it)
+        run: |
+          sudo apt-get install -y -q bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - run: uv venv && uv pip install -e '.[dev]'
       - run: .venv/bin/ruff check .
       - run: .venv/bin/mypy autoresearch tests
