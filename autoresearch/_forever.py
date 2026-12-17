@@ -29,8 +29,9 @@ def publish(root: Path) -> str | None:
     if _git.git(root, "remote", "get-url", "origin", check=False).strip() == "":
         return "no remote origin: the study is not published"
     branch = _git.git(root, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    refs = load(root).attempts_ref
     r = subprocess.run(["git", "-C", str(root), "push", "-q", "origin", f"HEAD:{branch}",
-                        "refs/ar/attempts/*:refs/ar/attempts/*"],
+                        f"{refs}/*:{refs}/*"],
                        capture_output=True, text=True, check=False)
     return None if r.returncode == 0 else f"git push: {r.stderr.strip()[-300:]}"
 

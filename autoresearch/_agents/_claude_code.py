@@ -19,6 +19,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from .. import _git
 from .._config import Config
 from . import AgentRun, _payload, last_json_object, register
 
@@ -140,7 +141,7 @@ class ClaudeCode:
         if (why := bwrap_problem()) is not None:
             raise RuntimeError(f"agent.sandbox needs bubblewrap: {why}; or set sandbox = false")
         hidden = [*worktree.glob(self.cfg.holdout_glob), *self.cfg.root.glob(self.cfg.holdout_glob)]
-        masked = [self.cfg.root / ".git"]
+        masked = _git.walls(self.cfg.root)
         return [*sandbox(worktree, hidden, masked, Path.home(), self.writable, self.bus), *cmd]
 
     def _exec(self, argv: list[str], cwd: Path, prompt: str,

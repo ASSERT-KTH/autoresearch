@@ -5,13 +5,15 @@ from __future__ import annotations
 import tomllib
 from dataclasses import dataclass
 from fnmatch import fnmatch
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
+from . import _git
 from ._schema import url, validate
 
 NAME = "autoresearch.toml"
-# Paths `ar` owns in a study: an attempt never changes them, whatever the surface says.
+# Paths `ar` owns in a study (relative to its root): an attempt never changes them, whatever
+# the surface says.
 OWNED = ("autoresearch.toml", "osaudit.toml", "REPORT.md", "experiments/ar_*.py", "ar/*",
          "explore/*", "prereg/*", "results/*", "ideas/*", "arms/*", "lit/*", "claims/*")
 
@@ -24,6 +26,12 @@ class ConfigError(ValueError):
 class Config:
     root: Path
     raw: dict[str, Any]
+    prefix: str = ""  # the study's directory in its repository: "" at the top, else "a/b/"
+
+    @property
+    def attempts_ref(self) -> str:
+        """Where attempt n's commit is kept: `<attempts_ref>/<n>`, one namespace per study."""
+        return f"refs/ar/{self.prefix}attempts"
 
     @property
     def metric(self) -> str:
@@ -115,7 +123,7 @@ class Config:
         """This configuration with the novelty reader as its agent (unset keys from [agent])."""
         assert self.novelty is not None
         raw = {**self.raw, "agent": {**self.raw["agent"], **self.novelty.get("reader", {})}}
-        return Config(self.root, raw)
+        return Config(self.root, raw, self.prefix)
 
     @property
     def guard(self) -> list[str] | None:
@@ -155,7 +163,17 @@ def load(root: Path) -> Config:
     problems = validate(raw, "autoresearch-v1")
     if problems:
         raise ConfigError(f"{path}: " + "; ".join(problems))
-    cfg = Config(root.resolve(), raw)
+    cfg = Config(root.resolve(), raw, _git.prefix(root))
+    for where, paths in (("surface.mutable", cfg.mutable), ("surface.frozen", cfg.frozen),
+                         ("data", [str(raw["data"]["explore"]), str(raw["data"]["confirm"])])):
+        out = [x for x in paths
+               if PurePosixPath(x).is_absolute() or ".." in PurePosixPath(x).parts]
+        if out:
+            raise ConfigError(f"{path}: {where}: {', '.join(out)} not in the study: paths are "
+                              "relative to the directory of autoresearch.toml and stay in it")
+    if cfg.prefix and not _git.ref_ok(f"{cfg.attempts_ref}/0"):
+        raise ConfigError(f"{path}: the study's directory {cfg.prefix} cannot name a git ref "
+                          f"({cfg.attempts_ref}): rename it")
     if cfg.rounds and not cfg.holdout_command:
         raise ConfigError(f"{path}: data.confirm has {{round}}: declare data.holdout_command, "
                           "which writes the held-out data of each round")
