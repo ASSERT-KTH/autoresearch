@@ -58,7 +58,7 @@ def register(name: str) -> Callable[[Callable[[Config], Backend]], Callable[[Con
 
 
 def backend(cfg: Config, name: str | None = None) -> Backend:
-    from . import _claude_code, _scripted  # noqa: F401  (registration)
+    from . import _claude_code, _command, _scripted  # noqa: F401  (registration)
 
     key = name or str(cfg.agent["backend"])
     if key not in REGISTRY:

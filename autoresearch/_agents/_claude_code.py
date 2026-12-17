@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -61,13 +62,31 @@ def transcripts_dir(study: Path) -> Path:
     return base / "autoresearch" / study.resolve().name
 
 
+def last_line(*texts: str) -> str:
+    """The last line that says something, of the first text that has one: colour codes and
+    blank lines (a CLI's trace often ends with a bare reset code) say nothing."""
+    for text in texts:
+        lines = [x.strip() for x in re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text).splitlines()]
+        if said := [x for x in lines if x]:
+            return said[-1]
+    return ""
+
+
+def session_bus() -> Path:
+    """The user's D-Bus session socket: the keyring (Secret Service) is reached through it."""
+    return Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "bus"
+
+
 def sandbox(worktree: Path, hidden: list[Path], masked: list[Path], home: Path,
-            writable: list[Path] | None = None) -> list[str]:
+            writable: list[Path] | None = None, bus: bool = False) -> list[str]:
     argv = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
             "--tmpfs", "/tmp", "--bind", str(worktree), str(worktree)]
     for p in [*(home / d for d in STATE), *(writable or [])]:
         if p.exists():
             argv += ["--bind", str(p), str(p)]
+    if bus and (sock := session_bus()).exists():
+        address = os.environ.get("DBUS_SESSION_BUS_ADDRESS", f"unix:path={sock}")
+        argv += ["--bind", str(sock), str(sock), "--setenv", "DBUS_SESSION_BUS_ADDRESS", address]
     def visible(p: Path) -> bool:  # what lies under /tmp is gone, but for the worktree
         tmp = Path("/tmp")
         return p.exists() and (not p.is_relative_to(tmp) or p.is_relative_to(worktree))
@@ -88,6 +107,9 @@ def sandbox(worktree: Path, hidden: list[Path], masked: list[Path], home: Path,
 
 class ClaudeCode:
     name = "claude-code"
+    who = "claude"      # in the reason of a failed turn
+    suffix = ".json"    # of the transcript (the agent's stdout)
+    bus = False         # bind the session bus in the sandbox
 
     def __init__(self, cfg: Config) -> None:
         self.cfg = cfg
@@ -96,55 +118,68 @@ class ClaudeCode:
         self.sandboxed = bool(cfg.agent.get("sandbox", True))
         self.writable = [Path(os.path.expanduser(str(p))) for p in cfg.agent.get("writable", [])]
 
+    def command(self, prompt: str) -> list[str]:
+        return [self.binary, "-p", prompt, "--output-format", "json",
+                "--dangerously-skip-permissions", *self.args]
+
+    def stdin(self, prompt: str) -> str | None:
+        """What the agent reads on its standard input (None: nothing, /dev/null)."""
+        return None
+
+    def text(self, stdout: str) -> str:
+        """The agent's reply in its stdout, where its last JSON object is looked for."""
+        try:
+            return str(json.loads(stdout).get("result", ""))
+        except (ValueError, AttributeError):
+            return stdout
+
     def argv(self, worktree: Path, prompt: str) -> list[str]:
-        cmd = [self.binary, "-p", prompt, "--output-format", "json",
-               "--dangerously-skip-permissions", *self.args]
+        cmd = self.command(prompt)
         if not self.sandboxed:
             return cmd
         if (why := bwrap_problem()) is not None:
             raise RuntimeError(f"agent.sandbox needs bubblewrap: {why}; or set sandbox = false")
         hidden = [*worktree.glob(self.cfg.holdout_glob), *self.cfg.root.glob(self.cfg.holdout_glob)]
         masked = [self.cfg.root / ".git"]
-        return [*sandbox(worktree, hidden, masked, Path.home(), self.writable), *cmd]
+        return [*sandbox(worktree, hidden, masked, Path.home(), self.writable, self.bus), *cmd]
+
+    def _exec(self, argv: list[str], cwd: Path, prompt: str,
+              timeout: int) -> subprocess.CompletedProcess[str]:
+        data = self.stdin(prompt)
+        io: dict[str, Any] = {"stdin": subprocess.DEVNULL} if data is None else {"input": data}
+        return subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout,
+                              check=False, env=agent_env(), **io)
 
     def probe(self, workspace: Path, timeout: int = 180) -> str | None:
         """One tiny turn, run exactly as an attempt is: why it fails, or None."""
-        argv = self.argv(workspace, 'Reply with the JSON object {"summary": "probe"} only.')
+        prompt = 'Reply with the JSON object {"summary": "probe"} only.'
         try:
-            r = subprocess.run(argv, cwd=workspace, capture_output=True, text=True,
-                               timeout=timeout, check=False, stdin=subprocess.DEVNULL,
-                               env=agent_env())
+            r = self._exec(self.argv(workspace, prompt), workspace, prompt, timeout)
         except (OSError, subprocess.TimeoutExpired) as e:
             return str(e)
         if r.returncode != 0:
-            tail = ((r.stderr or r.stdout).strip().splitlines() or [""])[-1]
-            return f"exited {r.returncode}: {tail[:300]}"
+            return f"exited {r.returncode}: {last_line(r.stderr, r.stdout)[:300]}"
         return None
 
     def run(self, worktree: Path, payload: dict[str, Any], timeout: int) -> AgentRun:
-        argv = self.argv(worktree, _payload.prompt(payload))
+        prompt = _payload.prompt(payload)
+        argv = self.argv(worktree, prompt)
         out_dir = transcripts_dir(self.cfg.root)
         out_dir.mkdir(parents=True, exist_ok=True)
         label = payload.get("label") or f"attempt-{payload['attempt']}"
-        transcript = out_dir / f"{label}.json"
+        transcript = out_dir / f"{label}{self.suffix}"
         try:
-            r = subprocess.run(argv, cwd=worktree, capture_output=True, text=True,
-                               timeout=timeout, check=False, stdin=subprocess.DEVNULL,
-                               env=agent_env())
+            r = self._exec(argv, worktree, prompt, timeout)
         except subprocess.TimeoutExpired:
             return AgentRun(False, f"agent over {timeout} s", transcript=None)
         except OSError as e:
             return AgentRun(False, f"{argv[0]}: {e.strerror}")
         transcript.write_text(r.stdout)
         if r.returncode != 0:
-            tail = (r.stderr.strip() or r.stdout.strip()).splitlines()[-1:] or [""]
-            return AgentRun(False, f"claude exited {r.returncode}: {tail[0][:200]}",
+            tail = last_line(r.stderr, r.stdout)[:200]
+            return AgentRun(False, f"{self.who} exited {r.returncode}: {tail}",
                             transcript=str(transcript))
-        try:
-            text = str(json.loads(r.stdout).get("result", ""))
-        except (ValueError, AttributeError):
-            text = r.stdout
-        reply = last_json_object(text) or {}
+        reply = last_json_object(self.text(r.stdout)) or {}
         return AgentRun(True, "", reply, str(transcript))
 
 
