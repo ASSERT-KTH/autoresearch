@@ -72,6 +72,15 @@ def check(root: Path) -> list[Finding]:
         out.append(Finding("doctor/power", f"the next confirmation tests at alpha {a:.3g}: "
                            f"{cfg.run('confirm_seeds')} seeds cannot get an exact sign-flip p "
                            "below it", f"run.confirm_seeds = {need} (or more)"))
+    if "discovery" in cfg.raw:
+        if cfg.novelty is None:
+            out.append(Finding("doctor/discovery", "[discovery] vets every child idea, and "
+                               "there is no [novelty] table", "add [novelty] (see README)"))
+        export = cfg.discovery["export"]
+        if export and not (root / export).resolve().parent.is_dir():
+            out.append(Finding("doctor/discovery", f"discovery.export {export}: its parent "
+                               "folder does not exist", "point it at the other project's "
+                               "idea folder"))
     if cfg.rounds and cfg.holdout_command:
         out += _holdout_probe(cfg.holdout_command, root)
     agent = cfg.agent

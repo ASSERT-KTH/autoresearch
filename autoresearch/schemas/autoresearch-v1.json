@@ -340,6 +340,24 @@
           }
         }
       }
+    },
+    "discovery": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A round that ends GO becomes a phenomenon (`ar discover`, run by `ar forever`): the reader names it and proposes child ideas, which are vetted (needs [novelty]); the surviving ones are exported.",
+      "properties": {
+        "children": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 3,
+          "description": "Most child ideas a phenomenon opens."
+        },
+        "export": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Another project's idea folder (idea-v1 files) the vetted children are copied to, e.g. ../latent-programs/latent-space/ideas; relative to the study. Unset: they stay in this study's ideas/."
+        }
+      }
     }
   }
 }

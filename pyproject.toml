@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "autoresearch"
-version = "0.4.0"
+version = "0.5.0"
 description = "A research loop driven by code and structured data, whose every result passes osaudit"
 readme = "README.md"
 license = "MIT"

@@ -119,6 +119,12 @@ class Config:
         return {"min_papers": 3, "fresh_days": 7, "tries": 2, "max_vets": 3, "per_round": 3,
                 "search": [], **n}
 
+    @property
+    def discovery(self) -> dict[str, Any]:
+        """The `[discovery]` table: how many child ideas a phenomenon opens, and the idea folder
+        of another project the vetted ones are exported to (None: kept here only)."""
+        return {"children": 3, "export": None, **self.raw.get("discovery", {})}
+
     def reader(self) -> Config:
         """This configuration with the novelty reader as its agent (unset keys from [agent])."""
         assert self.novelty is not None

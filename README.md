@@ -109,7 +109,10 @@ Without `{round}` in `data.confirm` the study has one round, and `ar forever` st
     ar step          one attempt (the first launchable idea of the queue)
     ar loop          attempts until budget.iterations, or budget.plateau without a keep
     ar confirm       pre-register and run the round's best vs its baseline on its held-out data
-    ar claim ID      test a registered claim, claims/ID.toml: a law or a contradiction
+    ar claim ID      test a registered claim, claims/ID.toml: a law, a contradiction or a
+                     prediction
+    ar recheck --param NAME=VALUE   rerun every judged claim with other parameters
+    ar discover [K]  a GO round becomes a phenomenon; its child ideas are vetted, exported
     ar report        results/search.json, ar/experiment.toml, REPORT.md; then osaudit
     ar next          the next round: fresh held-out data, a new baseline
     ar forever       vet, loop, confirm, report, push, next, until the question is exhausted (--rounds N, --attempts N)
@@ -183,6 +186,23 @@ A claim is a file `claims/<id>.toml` ([claim-v1](autoresearch/schemas/claim-v1.j
   - `inconclusive` otherwise.
 
   An underpowered null, or a setup that cannot reproduce the paper, never counts as a contradiction.
+- **prediction**: a committed `predictor` (e.g. which wrong answer a model gives, and where the right one is lost) and committed `baselines` (e.g. the majority wrong answer). The `command` scores one predictor on the items a seed draws, labelled by execution. The test draws `seeds` with `secrets` at run time, after the registration, and runs an exact one-sided sign-flip test against each baseline, paired by seed. `predicts` only if it beats every baseline (an intersection-union test, no correction); otherwise `no better`. Its level comes from the false-discovery budget.
+
+A claim's `params` (e.g. `model = "Qwen2.5-Coder-7B"`) are substituted as `{model}` in its command. `ar recheck --param model=Qwen2.5-Coder-14B` reruns every judged claim's test with that value, exploratory, on seeds the claim's own test never used. It writes `results/recheck-<label>-<id>.json` and prints each verdict. A claim whose verdict flips is never edited: `ar` registers a new one, `claims/<id>-<label>.toml` with the new value, which `ar claim` then tests.
+
+## From phenomenon to knowledge
+
+A round that ends GO confirmed an effect, not an explanation. With a `[discovery]` table (and `[novelty]`), `ar forever` runs `ar discover` after each GO round:
+
+1. The reader gets the diff between the round's two arms and the confirmed comparison.
+2. It names the phenomenon in one sentence (`claims/phenomenon-r<k>.toml`, kind phenomenon, judged by its round) and proposes at most `children` child ideas, each with the claim it would make: an explanation, a law, a contradiction, a test of generality.
+3. Each child is vetted (Novelty first). Only the survivors are copied, as idea-v1 files, into `export`: another project's idea folder.
+
+```toml
+[discovery]
+children = 3
+export = "../latent-programs/latent-space/ideas"   # optional
+```
 
 ## Coding agents
 

@@ -19,6 +19,7 @@ The instrument is experiments/ar_claim.py (templates/), pinned like ar_compare.p
 from __future__ import annotations
 
 import json
+import re
 import tomllib
 from dataclasses import dataclass
 from datetime import date
@@ -30,11 +31,12 @@ from . import _git, _lit, _run
 from ._config import load
 from ._schema import url, validate
 from ._study import Refused, StudyError, _clean, log_path, next_test, record_test
-from ._toml import front_matter
+from ._toml import dumps, front_matter
 
 DIR = "claims"
 INSTRUMENT = "experiments/ar_claim.py"
-GO = {"law": {"holds"}, "contradiction": {"contradicts"}}
+GO = {"law": {"holds"}, "contradiction": {"contradicts"}, "prediction": {"predicts"}}
+SPENDS = {"contradiction": {"contradicts", "supports"}, "prediction": {"predicts"}}  # LORD++
 
 
 @dataclass
@@ -81,7 +83,21 @@ def load_claim(root: Path, ident: str) -> dict[str, Any]:
         if len(law["fit"]) <= len(law["form"]["basis"]):
             raise StudyError(f"{path(ident)}: {len(law['fit'])} fit points for "
                              f"{len(law['form']['basis'])} basis functions: need more")
+    if claim["kind"] == "prediction":
+        pr = claim["prediction"]
+        if pr["predictor"] in pr["baselines"]:
+            raise StudyError(f"{path(ident)}: the predictor is one of its baselines")
+        tracked = set(_git.ls_files(root, "HEAD"))
+        if absent := [f for f in [pr["predictor"], *pr["baselines"]] if f not in tracked]:
+            raise StudyError(f"{path(ident)}: predictors not committed: {absent}")
     return claim
+
+
+def code_of(claim: dict[str, Any]) -> list[str]:
+    """Study files a claim's test runs besides the instrument (predictors)."""
+    if claim["kind"] == "prediction":
+        return [claim["prediction"]["predictor"], *claim["prediction"]["baselines"]]
+    return []
 
 
 def _install(root: Path) -> None:
@@ -109,6 +125,8 @@ def run(root: Path, ident: str) -> ClaimVerdict:
     _clean(root)
     _install(root)
     kind = claim["kind"]
+    if kind == "phenomenon":
+        raise StudyError(f"claim {ident} is a phenomenon: its round's confirmation judged it")
     online = None
     if kind == "law":
         fit_rel = fit_results(ident)
@@ -143,6 +161,21 @@ def run(root: Path, ident: str) -> ClaimVerdict:
                          f"{out_rel})",
             "go": "verdict == holds", "stop": "verdict == refuted",
         }
+    elif kind == "prediction":
+        pr = claim["prediction"]
+        alpha, online = next_test(cfg, root)
+        inputs = [path(ident)]
+        argv = ["python3", INSTRUMENT, "prediction", path(ident), "--alpha", repr(alpha)]
+        fm_rule = {
+            "hypothesis": f"{claim['statement']} Registered: {pr['predictor']} scores higher "
+                          f"{pr['metric']} than each of {', '.join(pr['baselines'])} on held-out "
+                          "items labelled by execution",
+            "null": "some baseline scores at least as high",
+            "statistic": f"exact one-sided sign-flip test per baseline over {pr['seeds']} seeds "
+                         "drawn at run time, paired by seed; intersection-union: the largest p "
+                         f"(verdict in {out_rel})",
+            "go": "verdict == predicts", "stop": "verdict == no better",
+        }
     else:
         paper = claim["contradiction"]["paper"]
         try:
@@ -173,7 +206,8 @@ def run(root: Path, ident: str) -> ClaimVerdict:
         raise StudyError(f"{prereg} exists")
     fm = {"schema": url("prereg-v1"), "mode": "confirmatory",
           "hypothesis": fm_rule["hypothesis"], "null": fm_rule["null"],
-          "experiments": [INSTRUMENT], "data": inputs, "statistic": fm_rule["statistic"],
+          "experiments": [INSTRUMENT, *code_of(claim)], "data": inputs,
+          "statistic": fm_rule["statistic"],
           "alpha": alpha, "m": 1, "correction": "none", "go": fm_rule["go"],
           "stop": fm_rule["stop"], "disaster": "a run fails or prints no finite metric",
           **({"online_fdr": online} if online else {})}
@@ -191,9 +225,9 @@ def run(root: Path, ident: str) -> ClaimVerdict:
     if out.results is None:
         raise Refused(f"claim {ident} test {out.status}: {out.reason}")
     verdict = str(out.results["verdict"])
-    if kind == "contradiction":
-        record_test(root, ident, alpha, float(out.results["p_value"]),
-                    verdict in ("contradicts", "supports"), out_rel)
+    if kind in SPENDS:
+        record_test(root, ident, alpha, float(out.results["p_value"]), verdict in SPENDS[kind],
+                    out_rel)
     _git.commit_all(root, f"ar: claim {ident} {verdict}")
     return ClaimVerdict(ident, kind, verdict, "GO" if verdict in GO[kind] else "STOP",
                         out_rel, prereg)
@@ -206,4 +240,82 @@ def judged(root: Path) -> list[tuple[dict[str, Any], dict[str, Any]]]:
         r = root / results(p.stem)
         if r.exists():
             out.append((tomllib.loads(p.read_text()), json.loads(r.read_text())))
+    return out
+
+
+RECHECK_OFFSET = 1_000_000  # recheck seeds: never those of a claim's own test
+
+
+@dataclass
+class Recheck:
+    claim: str
+    was: str
+    now: str
+    results: str
+    flipped: bool
+    registered: str | None = None   # the new claim a flip registers
+
+    def line(self) -> str:
+        if not self.flipped:
+            return f"claim {self.claim}: {self.now}, as before ({self.results})"
+        return (f"claim {self.claim}: {self.was} -> {self.now} ({self.results}); new claim "
+                f"{self.registered}")
+
+
+def label_of(params: dict[str, str]) -> str:
+    return "-".join(re.findall(r"[a-z0-9]+", " ".join(f"{k} {v}" for k, v in
+                                                       sorted(params.items())).lower()))
+
+
+def recheck_results(label: str, ident: str) -> str:
+    return f"results/recheck-{label}-{ident}.json"
+
+
+def recheck(root: Path, params: dict[str, str], label: str | None = None) -> list[Recheck]:
+    """Rerun every judged claim's test with `params` substituted, exploratory, on seeds of
+    its own; a claim whose verdict flips is registered anew (claims/<id>-<label>.toml), never
+    edited: `ar claim` then tests the new one."""
+    if not params:
+        raise StudyError("a recheck needs at least one --param NAME=VALUE")
+    cfg = load(root)
+    label = label or label_of(params)
+    if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", label):
+        raise StudyError(f"label {label!r}: lowercase letters, digits and dashes only")
+    _clean(root)
+    _install(root)
+    out = []
+    for claim, res in judged(root):
+        ident, kind = claim["id"], claim["kind"]
+        if ident.endswith(f"-{label}"):
+            continue
+        rel = recheck_results(label, ident)
+        if not (root / rel).exists():
+            how = (["law-recheck", path(ident)] if kind == "law"
+                   else [kind, path(ident), "--alpha", repr(res["alpha"])])
+            argv = ["python3", INSTRUMENT, *how,
+                    *(x for k, v in sorted(params.items()) for x in ("--param", f"{k}={v}")),
+                    "--seed-offset", str(RECHECK_OFFSET)]
+            run_ = _run.labelled(root, ["--explore", log_path(root), "--no-input",
+                                        "the claim's command measures"], [], rel, argv,
+                                 cfg.run_seconds * 50)
+            if run_.results is None:
+                raise Refused(f"recheck of claim {ident} {run_.status}: {run_.reason}")
+            _git.commit_all(root, f"ar: recheck {label}, claim {ident}")
+        now = str(json.loads((root / rel).read_text())["verdict"])
+        was = str(res["verdict"])
+        flipped = (now in GO[kind]) != (was in GO[kind])
+        new = None
+        if flipped:
+            new = f"{ident}-{label}"
+            if not (root / path(new)).exists():
+                doc = {**claim, "id": new, "params": {**claim.get("params", {}), **params},
+                       "statement": f"{claim['statement']} (with "
+                                    + ", ".join(f"{k} = {v}" for k, v in sorted(params.items()))
+                                    + f"; recheck of {ident}: {was} -> {now})"}
+                if problems := validate(doc, "claim-v1"):
+                    raise StudyError(f"{path(new)}: " + "; ".join(problems))
+                (root / path(new)).write_text(dumps(doc))
+                _git.commit_all(root, f"ar: claim {new} registered: claim {ident} flipped "
+                                      f"under recheck {label}")
+        out.append(Recheck(ident, was, now, rel, flipped, new))
     return out

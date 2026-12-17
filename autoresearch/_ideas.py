@@ -17,6 +17,7 @@ from ._schema import url, validate
 from ._toml import dumps
 
 QUEUE = "ideas/queue.toml"
+PURPOSES = ("open-question", "explanation", "external-validity")  # what a proposal may set
 
 
 def queue(root: Path) -> list[str]:
@@ -52,10 +53,13 @@ def add(root: Path, proposed: list[Any], origin: str) -> tuple[list[str], list[s
         ident = slug(str(p.get("title", "")), taken)
         doc: dict[str, Any] = {"schema": url("idea-v1"), "id": ident,
                "title": p.get("title"), "question": p.get("question"),
-               "purpose": "open-question", "status": "open",
+               "purpose": p.get("purpose") if p.get("purpose") in PURPOSES else "open-question",
+               "status": "open",
                "added": date.today().isoformat(), "origin": [origin]}
         if isinstance(p.get("claim"), str):
             doc["claim"] = p["claim"]
+        if doc["purpose"] == "explanation":
+            doc["explains"] = p.get("explains")
         errs = validate(doc, "idea-v1")
         if errs:
             problems.append(f"idea {i}: " + "; ".join(errs))
