@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import _git, _lit, _run, _study, _vet, _workspace
-from ._agents._claude_code import agent_env
+from ._agents._claude_code import BWRAP_FIX, agent_env, bwrap_problem
 from ._config import Config, ConfigError, load
 
 OSAUDIT_MIN = (0, 8, 2)
@@ -57,9 +57,10 @@ def check(root: Path) -> list[Finding]:
                            'data.confirm = "data/holdout-{round}.<ext>" and data.holdout_command '
                            "writing fresh data for {round} at {path}"))
     out += _run_probe(cfg.command, cfg.explore, cfg.metric, cfg.run_seconds, root)
-    if cfg.run_sandbox and not shutil.which("bwrap"):
-        out.append(Finding("doctor/sandbox", "bwrap (bubblewrap) not found: runs could read "
-                           "the held-out data", "install bubblewrap, or set run.sandbox = false"))
+    bwrap = bwrap_problem()
+    if cfg.run_sandbox and bwrap:
+        out.append(Finding("doctor/sandbox", f"{bwrap}: runs cannot be sandboxed",
+                           f"{BWRAP_FIX}, or set run.sandbox = false"))
     if (root / _run.COMPARE).exists() and not _run.isolates(root):
         out.append(Finding("doctor/instrument", f"{_run.COMPARE} predates held-out isolation: "
                            "an attempt's code can read every round's held-out data",
@@ -78,12 +79,11 @@ def check(root: Path) -> list[Finding]:
         if not (shutil.which(binary, path=agent_env()["PATH"]) or Path(binary).is_file()):
             out.append(Finding("doctor/agent", f"{binary} not found",
                                "install Claude Code, or set agent.binary"))
+        elif agent.get("sandbox", True) and bwrap:
+            out.append(Finding("doctor/sandbox", f"{bwrap}: the agent cannot be sandboxed",
+                               f"{BWRAP_FIX}, or set agent.sandbox = false"))
         else:
             out += _agent_probe(binary) or _agent_turn(cfg, root)
-        if agent.get("sandbox", True) and not shutil.which("bwrap") and not any(
-                f.rule == "doctor/sandbox" for f in out):
-            out.append(Finding("doctor/sandbox", "bwrap (bubblewrap) not found",
-                               "install bubblewrap, or set agent.sandbox = false"))
     if cfg.novelty is not None:
         out += _novelty(cfg, root)
     out += _osaudit()
@@ -103,7 +103,11 @@ def _novelty(cfg: Config, root: Path) -> list[Finding]:
     reader = cfg.reader()
     if reader.agent["backend"] == "claude-code":
         binary = str(reader.agent.get("binary", "claude"))
-        found = _agent_probe(binary) or _agent_turn(reader, root)
+        if reader.agent.get("sandbox", True) and (bwrap := bwrap_problem()):
+            found = [Finding("", f"{bwrap}: the reader cannot be sandboxed",
+                             f"{BWRAP_FIX}, or set novelty.reader.sandbox = false")]
+        else:
+            found = _agent_probe(binary) or _agent_turn(reader, root)
         out += [Finding("doctor/reader", f.message, f.fix) for f in found]
     for p in sorted((root / "ideas").glob("*.toml")):
         if p.name == "queue.toml":
