@@ -56,6 +56,7 @@ def check(root: Path) -> list[Finding]:
                            "after one confirmation, its held-out data spent",
                            'data.confirm = "data/holdout-{round}.<ext>" and data.holdout_command '
                            "writing fresh data for {round} at {path}"))
+    out += _outside(cfg)
     out += _run_probe(cfg.command, cfg.explore, cfg.metric, cfg.run_seconds, root)
     bwrap = bwrap_problem()
     if cfg.run_sandbox and bwrap:
@@ -117,6 +118,25 @@ def _novelty(cfg: Config, root: Path) -> list[Finding]:
             for problem in _vet.check(root, idea):
                 out.append(Finding("doctor/precheck", f"ideas/{p.name}: {problem}",
                                    f"ar vet {idea['id']} (a precheck is written by ar only)"))
+    return out
+
+
+def _outside(cfg: Config) -> list[Finding]:
+    """A study in a subdirectory: its runs and its guard see the study's files only (a copy of
+    them, in a worktree holding nothing else), so a command must not read the rest of the
+    repository."""
+    if not cfg.prefix:
+        return []
+    top = (cfg.root / ("../" * cfg.prefix.count("/"))).resolve()
+    out = []
+    for key, argv in (("run.command", cfg.command), ("guard.command", cfg.guard or [])):
+        for arg in argv:
+            p = Path(arg) if Path(arg).is_absolute() else cfg.root / arg
+            if "/" in arg and p.exists() and p.resolve().is_relative_to(top) and not (
+                    p.resolve().is_relative_to(cfg.root)):
+                out.append(Finding("doctor/outside", f"{key} reads {arg}, outside the study's "
+                                   f"directory {cfg.prefix}: its runs see the study's files only",
+                                   "move it into the study (a frozen file)"))
     return out
 
 

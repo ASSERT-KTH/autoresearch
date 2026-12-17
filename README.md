@@ -19,7 +19,7 @@ When asked to "set up autoresearch", run these steps in the repository you were 
        ar --version && git --version && bwrap --version && claude --version
        bwrap --ro-bind / / true    # fails where user namespaces are forbidden (Ubuntu 23.10+ AppArmor)
 
-2. Write `autoresearch.toml` at the repository root. The schema is [autoresearch-v1](autoresearch/schemas/autoresearch-v1.json); the annotated example is below. Choose:
+2. Write `autoresearch.toml` at the root of the study: the repository's root, or one of its directories (see [A study inside a repository](#a-study-inside-a-repository)). The schema is [autoresearch-v1](autoresearch/schemas/autoresearch-v1.json); the annotated example is below. Choose:
    - `objective.metric`: a number that the repository's evaluation prints as a JSON key;
    - `surface.mutable`: the files the search may change;
    - `surface.frozen`: the evaluation and the data;
@@ -121,10 +121,23 @@ Exit status: 0 done, 1 refused (a finding; the service is not restarted), 2 cann
 ## What happens
 
 - `ar init` copies the instrument `experiments/ar_compare.py` (runs the command over seeds and arms, each run on a copy of the tree without other rounds' held-out data and, with `run.sandbox`, under bubblewrap with the study, its repository and `/tmp` out of sight; prints JSON, standard library only) and `experiments/ar_search.py` into the study, writes `osaudit.toml`, the exploration log `explore/<date>-autoresearch.md` and a report stub, commits, and measures round 0's baseline over `noise_seeds` seeds. A round's keep threshold is the larger of `min_delta` and twice the standard error of an attempt.
-- `ar step` takes the head of `ideas/queue.toml`, builds the agent's payload from the configuration, the ledger and the idea (JSON; the prompt is that payload behind a header derived from it), and lets the agent edit its workspace (see Coding agents). `ar` copies the edits into a fresh worktree of the study and commits the tracked changes and the new files under `surface.mutable` (other new files, the agent's byproducts, are left out). It refuses the attempt (`rejected`) if it changes a file outside `surface.mutable` or an `ar`-owned file, adds a symlink, repeats an earlier diff, or fails the guard. Otherwise it runs `osaudit run --explore` with the instrument and keeps the commit (fast-forward) iff it beats the best by the threshold. The attempt's commit stays under `refs/ar/attempts/<n>`. Its `[[attempts]]` table in `ar/ledger.toml` ([ledger-v1](autoresearch/schemas/ledger-v1.json)) records `keep`, `discard`, `rejected`, `crash` or `timeout`, with the reason. Ideas in the agent's reply become `ideas/<id>.toml` ([idea-v1](autoresearch/schemas/idea-v1.json)) and join the queue.
+- `ar step` takes the head of `ideas/queue.toml`, builds the agent's payload from the configuration, the ledger and the idea (JSON; the prompt is that payload behind a header derived from it), and lets the agent edit its workspace (see Coding agents). `ar` copies the edits into a fresh worktree of the study and commits the tracked changes and the new files under `surface.mutable` (other new files, the agent's byproducts, are left out). It refuses the attempt (`rejected`) if it changes a file outside `surface.mutable` or an `ar`-owned file, adds a symlink, repeats an earlier diff, or fails the guard. Otherwise it runs `osaudit run --explore` with the instrument and keeps the commit (fast-forward) iff it beats the best by the threshold. The attempt's commit stays under `refs/ar/attempts/<n>` (`refs/ar/<dir>/attempts/<n>` for a study in directory `<dir>`). Its `[[attempts]]` table in `ar/ledger.toml` ([ledger-v1](autoresearch/schemas/ledger-v1.json)) records `keep`, `discard`, `rejected`, `crash` or `timeout`, with the reason. Ideas in the agent's reply become `ideas/<id>.toml` ([idea-v1](autoresearch/schemas/idea-v1.json)) and join the queue.
 - `ar confirm` (round k) snapshots the round's best and its baseline as `arms/r<k>-best/` and `arms/r<k>-baseline/`, and writes `prereg/<date>-autoresearch-r<k>.md` (hypothesis, data, statistic, alpha, m = 1, go/stop/disaster). It checks the registration with `osaudit run --prereg --dry-run`; if osaudit refuses, nothing is committed. It then commits the registration and runs the two arms, paired by seed, on `data.confirm` for round k: a one-sided exact sign-flip test, GO iff p < alpha and the mean difference is positive. The result depends on the snapshots, not on the model as it is now, so it stays fresh in later rounds.
 - `ar report` summarizes the ledger in `results/search.json`, writes `ar/experiment.toml` ([experiment-v1](autoresearch/schemas/experiment-v1.json), one verdict per round) and `REPORT.md`, whose every number is a results value, and runs `osaudit`.
 - `ar next` writes round k+1's held-out data with `data.holdout_command`, adds it to the exploration log's `holdout`, commits it, and measures the new baseline.
+
+## A study inside a repository
+
+A study can be one directory of a larger repository, shared with other work: `autoresearch.toml` in that directory, `ar --root <dir>` (or `cd <dir>`). Everything `ar` does is then limited to that directory:
+
+- every path of `autoresearch.toml` and every file `ar` writes is relative to it, and a path that leaves it (`..`, absolute) is refused;
+- `ar` stages, commits and checks for a clean tree in it only: other files of the checkout, committed or not, are left as they are;
+- an attempt is refused if its commit changes a file outside it; its commit is kept under `refs/ar/<dir>/attempts/<n>`;
+- each attempt's worktree is a worktree of the whole repository that holds the study's files only (the others are skip-worktree entries of its index, never written to disk), so a large repository is not copied per attempt, and the repository's configuration does not change;
+- the agent's workspace holds the study's files, without the held-out data; the agent's sandbox masks the repository's git directory, its main working tree and the checkout of the study;
+- runs and the guard see the study's files only: `ar doctor` finds a command that reads a file of the repository outside the study (`doctor/outside`).
+
+`ar` commits with the repository's hooks. Run the study in a checkout of its own, on its own branch (`git worktree add -b ar/<study> DIR main`): other users of the main checkout then never see `ar` commit under them.
 
 ## Novelty first
 
@@ -183,7 +196,7 @@ A backend implements `run(worktree, payload, timeout) -> AgentRun` and registers
 - Training data that every attempt reads is spent like the explore data, so it cannot be an input of a confirmation; in the toy, the training rows are generated in code by the frozen `prepare.py`.
 - An arm is its mutable files laid over the current tree: a file the search added stays in both arms.
 - A round without a keep searches again, at the agent's cost, until the agent changes nothing `budget.plateau` times in a row: bound it with `--attempts` or stop the service.
-- At confirmation, the arms' code runs in the same process as the evaluation, which reads the round's held-out data: code that reads its own evaluation data (its arguments, the evaluator's memory) cannot be walled off, only caught by reading the kept diffs (`git log refs/ar/attempts`). Every other held-out file is out of its sight, and no run during the search sees any.
+- At confirmation, the arms' code runs in the same process as the evaluation, which reads the round's held-out data: code that reads its own evaluation data (its arguments, the evaluator's memory) cannot be walled off, only caught by reading the kept diffs (`git log refs/ar/attempts`, or `refs/ar/<dir>/attempts`). Every other held-out file is out of its sight, and no run during the search sees any.
 
 ## License
 

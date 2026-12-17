@@ -39,8 +39,16 @@ Make = Callable[..., Path]
 
 @pytest.fixture
 def make_study(tmp_path: Path) -> Make:
-    def make(script: list[dict[str, Any]] | None = None, **config: str) -> Path:
-        root = tmp_path / "toy"
+    def make(script: list[dict[str, Any]] | None = None, *, sub: str = "",
+             **config: str) -> Path:
+        """The toy study at tmp_path/toy, or, with `sub`, in directory `sub` of the repository
+        tmp_path/repo, next to files that are not the study's (other/, README.md)."""
+        repo = tmp_path / "repo" if sub else tmp_path / "toy"
+        root = repo / sub if sub else repo
+        if sub:
+            (repo / "other").mkdir(parents=True)
+            (repo / "other" / "data.txt").write_text("not the study's\n")
+            (repo / "README.md").write_text("a repository with a study inside\n")
         shutil.copytree(TOY, root, ignore=shutil.ignore_patterns("__pycache__"))
         (tmp_path / "script.json").write_text(json.dumps(script or []))
         text = (root / "autoresearch.toml").read_text().replace(
@@ -52,11 +60,11 @@ def make_study(tmp_path: Path) -> Make:
         if not BWRAP and "[run]\nsandbox =" not in text:  # runs unsandboxed
             text = text.replace("[run]\n", "[run]\nsandbox = false\n", 1)
         (root / "autoresearch.toml").write_text(text)
-        git(root, "init", "-q", "-b", "main")
-        git(root, "config", "user.name", "test")
-        git(root, "config", "user.email", "test@localhost")
-        git(root, "add", "-A")
-        git(root, "commit", "-qm", "toy study")
+        git(repo, "init", "-q", "-b", "main")
+        git(repo, "config", "user.name", "test")
+        git(repo, "config", "user.email", "test@localhost")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", "toy study")
         return root
     return make
 
