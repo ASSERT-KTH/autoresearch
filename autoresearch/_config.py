@@ -13,7 +13,7 @@ from ._schema import url, validate
 NAME = "autoresearch.toml"
 # Paths `ar` owns in a study: an attempt never changes them, whatever the surface says.
 OWNED = ("autoresearch.toml", "osaudit.toml", "REPORT.md", "experiments/ar_*.py", "ar/*",
-         "explore/*", "prereg/*", "results/*", "ideas/*", "arms/*", "lit/*")
+         "explore/*", "prereg/*", "results/*", "ideas/*", "arms/*", "lit/*", "claims/*")
 
 
 class ConfigError(ValueError):

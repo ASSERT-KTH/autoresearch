@@ -8,6 +8,8 @@
     ar step          one attempt: agent edit, gate, run through osaudit, keep or discard, ledger
     ar loop          steps until budget.iterations, or budget.plateau attempts without a keep
     ar confirm       pre-register and run the round's best vs its baseline on held-out data
+    ar claim ID      test a registered claim (claims/ID.toml): a law over held-out points,
+                     or a contradiction of a paper, with a positive control and power
     ar report        results/search.json, ar/experiment.toml, REPORT.md; then osaudit
     ar next          the next round: fresh held-out data, a new baseline
     ar forever       vet, loop, confirm, report, push, next: until the question is exhausted
@@ -32,7 +34,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
-from . import __version__, _doctor, _forever, _report, _service, _study, _vet
+from . import __version__, _claims, _doctor, _forever, _report, _service, _study, _vet
 from ._config import ConfigError
 from ._git import GitError
 
@@ -63,6 +65,8 @@ def parser() -> argparse.ArgumentParser:
             s.add_argument("--rounds", type=int, help="stop after this many confirmations")
             s.add_argument("--attempts", type=int, help="stop after this many attempts")
     sub.add_parser("confirm", help="pre-register and run the round's confirmation")
+    cl = sub.add_parser("claim", help="test a registered claim (claims/ID.toml)")
+    cl.add_argument("id")
     sub.add_parser("report", help="write the report, then audit the study")
     sub.add_parser("next", help="start the next round")
     svc = sub.add_parser("service", help="`ar forever` as a systemd user service")
@@ -148,6 +152,10 @@ def _dispatch(a: argparse.Namespace, root: Path) -> int:
         print(json.dumps(asdict(v)) if a.json else
               f"round {v.round}: {v.decision}, diff_mean {c['diff_mean']:.6g}, "
               f"p {c['p_value']:.4g} over {c['n']} seeds ({v.prereg})")
+        return 0
+    if a.cmd == "claim":
+        cv = _claims.run(root, a.id)
+        print(json.dumps(asdict(cv)) if a.json else cv.line())
         return 0
     if a.cmd == "next":
         line = _study.next_round(root)

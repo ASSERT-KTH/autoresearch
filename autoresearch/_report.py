@@ -19,7 +19,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
 
-from . import _git, _ledger, _run
+from . import _claims, _git, _ledger, _run
 from ._config import Config, load
 from ._schema import url, validate
 from ._study import EXPERIMENT, StudyError, _clean, alpha_of, decision, log_path, osaudit_toml
@@ -92,6 +92,44 @@ def _depends(cfg: Config, root: Path, k: int, path: str, c: dict[str, Any]) -> d
     return {"file": path, "instruments": [_run.COMPARE, *arms, *frozen]}
 
 
+def _claim_depends(cfg: Config, root: Path, rel: str, ident: str,
+                   r: dict[str, Any]) -> dict[str, Any]:
+    """A claim's results depend on the instrument, the claim file and the frozen code."""
+    commit = r["provenance"]["commit"]
+    frozen = [p for p in _git.ls_files(root, commit) if any(fnmatch(p, g) for g in cfg.frozen)
+              and not fnmatch(p, cfg.holdout_glob) and p != cfg.explore]
+    return {"file": rel, "instruments": [_claims.INSTRUMENT, _claims.path(ident), *frozen]}
+
+
+def _law_text(claim: dict[str, Any], r: dict[str, Any]) -> str:
+    rows = "; ".join(f"`{h['name']}`: {fmt(h['mean'])} (registered interval {fmt(h['low'])} to "
+                     f"{fmt(h['high'])})" for h in r["heldout"])
+    alts = ", ".join(f"`{a['name']}` (squared error {fmt(a['mse'])})"
+                     for a in r["better_alternatives"])
+    return (f"\n## Claim {claim['id']} (confirmatory)\n\n"
+            f"Law, registered in `{r['provenance']['study']}` with its prediction intervals "
+            f"fixed by a fit on the fit points only: `{claim['statement']}` At the held-out "
+            f"points, measured after the registration: {rows}. Squared error of the form "
+            f"{fmt(r['mse'])}" + (f"; alternatives that predict better: {alts}" if alts else
+                                  "; no alternative predicts better")
+            + f". Verdict: {r['verdict']}.\n")
+
+
+def _contradiction_text(claim: dict[str, Any], r: dict[str, Any]) -> str:
+    c, pos, att = claim["contradiction"], r["paper_setting"], r["attacked_setting"]
+    return (f"\n## Claim {claim['id']} (confirmatory)\n\n"
+            f"Contradiction of `{c['paper']['ref']}` (`{c['paper']['location']}`, quote "
+            "verified in "
+            f"its full text), registered in `{r['provenance']['study']}`: "
+            f"`{claim['statement']}` Positive control in `{c['paper_setting']}`: mean effect "
+            f"{fmt(pos['mean'])} (p = {fmt(pos['p'])}). Attacked setting "
+            f"`{c['attacked_setting']}`: mean effect "
+            f"{fmt(att['mean'])}; p of the paper's sign {fmt(r['p_supports'])}, of "
+            f"equivalence within the margin {fmt(r['p_equivalence'])}, of the opposite sign "
+            f"{fmt(r['p_opposite'])}; power at the paper's effect {fmt(r['power'])}. "
+            f"Verdict: {r['verdict']}.\n")
+
+
 def report(root: Path) -> tuple[int, str]:
     """Write the report and audit the study; (osaudit's exit status, its output)."""
     cfg = load(root)
@@ -146,8 +184,32 @@ def report(root: Path) -> tuple[int, str]:
             "findings": f"../REPORT.md#round-r{k}-confirmatory"})
         verdicts.append({"name": f"H{k}", "decision": verdict, "results": path})
         depends.append(_depends(cfg, root, k, path, c))
-    if confirmations:
-        experiment["prereg"] = [c["provenance"]["study"] for _, _, c in confirmations]
+    claims = _claims.judged(root)
+    for claim, res in claims:
+        ident, rel = claim["id"], _claims.results(claim["id"])
+        kind, verdict = claim["kind"], res["verdict"]
+        body += _law_text(claim, res) if kind == "law" else _contradiction_text(claim, res)
+        runs.append({"name": f"claim-{ident}", "host": "local",
+                     "command": shlex.join(res["provenance"]["command"]),
+                     "code": [_claims.INSTRUMENT], "results": [rel]})
+        evidence.append({
+            "claim": claim["statement"],
+            "strength": {name: "strong" if verdict in _claims.GO[kind] else "none"},
+            "basis": f"{kind}, registered in {res['provenance']['study']}: {verdict}",
+            "findings": f"../REPORT.md#claim-{ident}-confirmatory"})
+        verdicts.append({"name": f"C-{ident}",
+                         "decision": "GO" if verdict in _claims.GO[kind] else "STOP",
+                         "results": rel})
+        depends.append(_claim_depends(cfg, root, rel, ident, res))
+        fit_rel = _claims.fit_results(ident)
+        if (root / fit_rel).exists():
+            fr = json.loads((root / fit_rel).read_text())
+            depends.append(_claim_depends(cfg, root, fit_rel, ident, fr))
+    preregs = [c["provenance"]["study"] for _, _, c in confirmations] + [
+        res["provenance"]["study"] for _, res in claims]
+    if preregs:
+        experiment["purpose"], experiment["mode"] = "confirmation", "confirmatory"
+        experiment["prereg"] = preregs
         experiment["verdict"] = verdicts
     experiment["runs"], experiment["evidence"] = runs, evidence
     if problems := validate(experiment, "experiment-v1"):

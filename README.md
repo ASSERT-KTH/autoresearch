@@ -83,7 +83,8 @@ backend = "claude-code"     # or "scripted"; binary, args (e.g. ["--model", "...
 command = ["python", "-m", "pytest", "-q"]
 
 [confirm]
-alpha = 0.05
+alpha = 0.05                # the study's false discovery rate, across all its tests
+fdr = "lord++"              # each test's level from one online budget ("none": alpha each)
 
 [novelty]                   # optional: novelty before design (see "Novelty first")
 min_papers = 3              # papers read in full a precheck cites, unless novel to our knowledge
@@ -107,6 +108,7 @@ Without `{round}` in `data.confirm` the study has one round, and `ar forever` st
     ar step          one attempt (the first launchable idea of the queue)
     ar loop          attempts until budget.iterations, or budget.plateau without a keep
     ar confirm       pre-register and run the round's best vs its baseline on its held-out data
+    ar claim ID      test a registered claim, claims/ID.toml: a law or a contradiction
     ar report        results/search.json, ar/experiment.toml, REPORT.md; then osaudit
     ar next          the next round: fresh held-out data, a new baseline
     ar forever       vet, loop, confirm, report, push, next, until the question is exhausted (--rounds N, --attempts N)
@@ -143,6 +145,30 @@ With `[novelty]`, an idea that would make a new claim (purpose `open-question`, 
 
   After `novelty.max_vets` refused vets, an idea is dropped as unverifiable.
 - `ar step` launches the first launchable idea of the queue; `ar forever` vets `novelty.per_round` pending ideas before each loop.
+
+## One false-discovery budget
+
+`ar forever` makes confirmatory tests without end. At a fixed level of 0.05 each, 100 rounds without a real effect still produce about 5 GOs, mixed in with the claims people actually read. So every confirmatory test (a round's confirmation, a contradiction) takes its level from LORD++ (Ramdas et al., NeurIPS 2017), over all earlier tests of the study.
+
+- The tests are recorded as `[[tests]]` in `ar/ledger.toml`, and the pre-registration records how its level was set (`online_fdr`).
+- The expected share of false discoveries among everything the study reports stays at or below `confirm.alpha`.
+- Each discovery earns wealth back. A study that finds nothing tests at ever smaller levels: `ar doctor` reports when `run.confirm_seeds` can no longer reach the next level (`doctor/power`).
+
+## Claims that could be refuted
+
+A claim is a file `claims/<id>.toml` ([claim-v1](autoresearch/schemas/claim-v1.json)), committed before its test and never edited after. `ar claim ID` refuses one that is uncommitted or changed. The test runs `experiments/ar_claim.py`, pinned like the other instruments, under osaudit.
+
+- **law**: a functional form over points (e.g. checkpoints of one model family, `x` = parameter count). The form is linear in its `basis` functions, on the identity or log scale; a power law is `basis = ["1", "log(x)"]` with `y = "log"`.
+  - `ar` fits the form and each `alternatives` form on the `fit` points only, in an exploratory run.
+  - It refuses to register a law whose prediction intervals at the `heldout` points are wider than `max_width`: such a law could not be refuted.
+  - It pre-registers the intervals and only then measures the held-out points. Verdict: `refuted` if a held-out mean leaves its interval or an alternative predicts better, `holds` otherwise.
+  - A law tests a prediction, not a null, so it does not spend the false-discovery budget; its error rate is its interval level.
+- **contradiction**: a published claim, with the `paper`'s full-text `url` and a verbatim `quote` that `ar` checks in it, the paper's effect `d0`, the `paper_setting` (positive control) and the `attacked_setting`. One-sided t-tests over `seeds` decide the verdict, each branch at half the test's level:
+  - `contradicts` requires all three: the positive control reproduces the paper's sign; the design has `power` at `d0`; and the attacked effect is within `margin` of zero (TOST) or has the opposite sign;
+  - `supports` if the attacked effect has the paper's sign;
+  - `inconclusive` otherwise.
+
+  An underpowered null, or a setup that cannot reproduce the paper, never counts as a contradiction.
 
 ## Coding agents
 

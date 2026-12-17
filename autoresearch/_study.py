@@ -82,12 +82,15 @@ def osaudit_toml(cfg: Config, depends: list[dict[str, Any]] | None = None) -> st
     tables = "".join("\n[[results.depends]]\n" + dumps(d) for d in depends or [])
     return dumps({"schema": url("audit-v1")}) + (
         "\n[paper]\n" + dumps({"md": ["REPORT.md"]})
-        + "\n[results]\n" + dumps({**files_, "instruments": [_run.COMPARE, _run.SEARCH]})
+        + "\n[results]\n" + dumps({**files_, "instruments": [
+            _run.COMPARE, _run.SEARCH,
+            *([CLAIM_INSTRUMENT] if (cfg.root / CLAIM_INSTRUMENT).exists() else [])]})
         + tables
         + "\n[study]\n" + dumps({"prereg": "prereg", "explore": "explore",
                                  "experiments": "experiments", "results": "results"}))
 
 
+CLAIM_INSTRUMENT = "experiments/ar_claim.py"  # _claims.INSTRUMENT
 REPORT_STUB = "No results yet: `ar loop`, `ar confirm` and `ar report` write them.\n"
 
 
