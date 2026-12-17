@@ -65,6 +65,7 @@ seeds_per_attempt = 1
 noise_seeds = 5
 confirm_seeds = 10
 sandbox = true              # every run under bubblewrap, out of sight of the held-out data
+sandbox_share = []          # what a sandboxed run keeps: "net", "dbus" (unset: both; see Limits)
 
 [budget]
 run_seconds = 120
@@ -237,6 +238,25 @@ A backend implements `run(worktree, payload, timeout) -> AgentRun` and registers
 - An arm is its mutable files laid over the current tree: a file the search added stays in both arms.
 - A round without a keep searches again, at the agent's cost, until the agent changes nothing `budget.plateau` times in a row: bound it with `--attempts` or stop the service.
 - At confirmation, the arms' code runs in the same process as the evaluation, which reads the round's held-out data: code that reads its own evaluation data (its arguments, the evaluator's memory) cannot be walled off, only caught by reading the kept diffs (`git log refs/ar/attempts`, or `refs/ar/<dir>/attempts`). Every other held-out file is out of its sight, and no run during the search sees any.
+- `run.sandbox_share` opens walls, and each is a way out for code that runs on `ar`'s host (the wrapper, and any attempt's code that it runs locally rather than remotely):
+  - `dbus`: the session bus reaches the user's services, which act outside the sandbox: the keyring hands out every secret it holds, and `systemd --user` can start a command that reads any file, held-out data included. Share it only with a frozen wrapper that runs the mutable code elsewhere.
+  - `net`: the run can send what it sees anywhere, and reach services on the host's loopback (a local file server, an SSH daemon with the user's keys) that read files outside the sandbox.
+  - On the remote machine, the mutable code sees what the wrapper sends: the run's copy (never another round's held-out data), and whatever earlier runs left there. A wrapper sends the copy only, to a fresh directory per run.
+
+  Unset, `run.sandbox_share` keeps both open, as before the key existed: a sandboxed run hides the held-out files, not the network or the bus. Declare `[]` unless the run needs them.
+
+## Runs on a remote GPU
+
+When the evaluation needs a GPU that `ar`'s host does not have, `run.command` is a frozen wrapper (in `surface.frozen`) that sends the run's copy of the study to the GPU machine, starts the evaluation there, waits for it, and prints its JSON. Under `run.sandbox`, such a wrapper needs the network, and often the session bus (its credentials are in the keyring, reached through the Secret Service). Declare it:
+
+```toml
+[run]
+command = ["python3", "experiments/gpu_run.py", "--seed", "{seed}", "{data}"]  # frozen
+sandbox = true
+sandbox_share = ["net", "dbus"]
+```
+
+The run still works on a copy of the study without other rounds' held-out data, with the study, its repository and `/tmp` out of sight; only the network and the session bus (`$XDG_RUNTIME_DIR/bus`) stay. With `sandbox_share = []` a run gets neither: no network (its own empty network namespace) and none of the session's sockets (`$XDG_RUNTIME_DIR` is empty, `DBUS_SESSION_BUS_ADDRESS` unset). The copy holds no `.git`: a wrapper that records the commit gets it from its arguments, not from `git`.
 
 ## License
 

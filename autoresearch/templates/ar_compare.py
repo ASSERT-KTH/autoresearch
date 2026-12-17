@@ -4,7 +4,8 @@ Written into a study's `experiments/` by `ar init` and pinned there: it is the i
 every autoresearch run (noise floor, attempts, confirmation), so `osaudit run` records it.
 
     python experiments/ar_compare.py --data D --seeds N --metric M --direction max|min \
-        [--arm NAME=DIR [--arm NAME=DIR]] [--hide GLOB]... [--isolate] -- CMD...
+        [--arm NAME=DIR [--arm NAME=DIR]] [--hide GLOB]... [--isolate [--confine]
+        [--share net|dbus]...] -- CMD...
     ({seed} and {data} are substituted)
 
 An arm runs on a copy of the tree with DIR's files laid over it; with fewer than two arms the
@@ -12,8 +13,11 @@ working tree itself is the arm "head". With --hide, the head also runs on a copy
 holds a file matching GLOB but D itself: the held-out data of other rounds. With --isolate,
 each run is under bubblewrap: the filesystem read-only but the copy (and ~/.cache), /tmp
 empty, the working tree and the repository it belongs to out of sight, its own process
-namespace (no parent's directory to reach through /proc). Two arms that are both snapshots
-make a result that holds whatever the working tree becomes.
+namespace (no parent's directory to reach through /proc). With --confine as well, a run has
+no network and none of the session's sockets ($XDG_RUNTIME_DIR: the D-Bus session bus, agents)
+but what --share names: `net`, the network; `dbus`, the session bus (the keyring), for a frozen
+wrapper that runs the evaluation on a remote machine and waits for it. Two arms that are both
+snapshots make a result that holds whatever the working tree becomes.
 
 Output: {"arms": {NAME: {"scores", "mean", "sd", "n"}}} and, with two arms, "comparison": the
 paired per-seed differences (positive: the first arm better), their mean, and the one-sided
@@ -26,6 +30,7 @@ import argparse
 import itertools
 import json
 import math
+import os
 import shutil
 import subprocess
 import sys
@@ -100,8 +105,9 @@ def overlay(root: Path, arm: Path | None, into: Path, hide: list[str], keep: str
             shutil.copy2(f, dst)
 
 
-def jail(root: Path) -> list[str]:
-    """bubblewrap arguments hiding the working tree, its repository and everything in /tmp."""
+def jail(root: Path, confine: bool = False, share: tuple[str, ...] = ()) -> list[str]:
+    """bubblewrap arguments hiding the working tree, its repository and everything in /tmp;
+    confined, also the network and the session's sockets, but those shared."""
     if not shutil.which("bwrap"):
         sys.exit("ar_compare: --isolate needs bwrap (bubblewrap)")
     argv = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs",
@@ -119,6 +125,18 @@ def jail(root: Path) -> list[str]:
     cache = Path.home() / ".cache"
     if cache.is_dir():
         argv += ["--bind", str(cache), str(cache)]
+    if confine:
+        if "net" not in share:
+            argv += ["--unshare-net"]
+        runtime = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+        bus = runtime / "bus"
+        address = os.environ.get("DBUS_SESSION_BUS_ADDRESS", f"unix:path={bus}")
+        argv += ["--unsetenv", "DBUS_SESSION_BUS_ADDRESS"]
+        if runtime.is_dir():
+            argv += ["--tmpfs", str(runtime)]
+        if "dbus" in share and bus.exists():
+            argv += ["--bind", str(bus), str(bus), "--setenv", "DBUS_SESSION_BUS_ADDRESS",
+                     address]
     return argv
 
 
@@ -131,6 +149,8 @@ def main() -> None:
     p.add_argument("--arm", action="append", default=[], metavar="NAME=DIR")
     p.add_argument("--hide", action="append", default=[], metavar="GLOB")
     p.add_argument("--isolate", action="store_true")
+    p.add_argument("--confine", action="store_true")
+    p.add_argument("--share", action="append", default=[], choices=("net", "dbus"))
     p.add_argument("cmd", nargs=argparse.REMAINDER)
     a = p.parse_args()
     cmd = a.cmd[1:] if a.cmd[:1] == ["--"] else a.cmd
@@ -139,7 +159,7 @@ def main() -> None:
     root = Path.cwd()
     inside = (root / a.data).resolve().is_relative_to(root.resolve())
     keep = (root / a.data).resolve().relative_to(root.resolve()).as_posix() if inside else ""
-    walls = jail(root) if a.isolate else []
+    walls = jail(root, a.confine, tuple(a.share)) if a.isolate else []
     specs: list[tuple[str, Path | None]] = [
         (n, root / r) for n, _, r in (s.partition("=") for s in a.arm)]
     if len(specs) < 2:
