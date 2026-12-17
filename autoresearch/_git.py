@@ -40,6 +40,11 @@ def ref_ok(ref: str) -> bool:
     return subprocess.run(["git", "check-ref-format", ref], check=False).returncode == 0
 
 
+def branch(root: Path) -> str:
+    """The branch checked out in `root`, or "HEAD" when it is detached."""
+    return git(root, "symbolic-ref", "--short", "-q", "HEAD", check=False).strip() or "HEAD"
+
+
 def dirty(root: Path) -> list[str]:
     """Paths of the study with uncommitted changes, untracked files included, relative to it."""
     n = len(prefix(root))

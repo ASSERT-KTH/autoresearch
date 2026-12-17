@@ -1,5 +1,7 @@
 """`ar forever`: rounds without end. Search; once a round kept a commit, confirm it on the
-round's held-out data, report, publish, and start the next round on fresh held-out data.
+round's held-out data, report, publish (and merge into git.merge_into), and start the next round
+on fresh held-out data. A round confirmed but not followed by the next (a refused merge) is
+resumed first.
 
 A round without a keep searches again (each `ar loop` stops at budget.plateau). The loop
 stops only when it cannot go on honestly, or has nothing left to do: a question exhausted
@@ -17,7 +19,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import _git, _ledger, _phenomena, _study, _vet
+from . import _git, _ledger, _merge, _phenomena, _study, _vet
 from ._config import load
 from ._report import report
 
@@ -28,12 +30,41 @@ def publish(root: Path) -> str | None:
     """Push the study branch and the attempts' refs to `origin`; why not, or None when done."""
     if _git.git(root, "remote", "get-url", "origin", check=False).strip() == "":
         return "no remote origin: the study is not published"
-    branch = _git.git(root, "rev-parse", "--abbrev-ref", "HEAD").strip()
-    refs = load(root).attempts_ref
-    r = subprocess.run(["git", "-C", str(root), "push", "-q", "origin", f"HEAD:{branch}",
+    cfg = load(root)
+    branch = cfg.branch or _git.branch(root)
+    if branch == "HEAD":
+        return "a detached HEAD: the study is not published"
+    refs = cfg.attempts_ref
+    r = subprocess.run(["git", "-C", str(root), "push", "-q", "origin",
+                        f"HEAD:refs/heads/{branch}",
                         f"{refs}/*:{refs}/*"],
                        capture_output=True, text=True, check=False)
     return None if r.returncode == 0 else f"git push: {r.stderr.strip()[-300:]}"
+
+
+def deliver(root: Path) -> None:
+    """Publish the round; with git.merge_into, merge it into that branch (Refused if it
+    cannot be done cleanly)."""
+    if (why := publish(root)) is not None:
+        print(f"ar: {why}", file=sys.stderr)
+    cfg = load(root)
+    if cfg.merge_into:
+        _merge.merge(cfg, root)
+
+
+def resume(root: Path) -> None:
+    """A round confirmed, but not followed by the next one (a refused merge, a stop): report,
+    deliver and start the next round, as `forever` would have."""
+    cfg = load(root)
+    lines = _ledger.read(root)
+    k = _ledger.round_of(_ledger.baseline(lines))
+    if not cfg.rounds or not (root / _study.confirm_results(k)).exists():
+        return
+    code, out = report(root)
+    if code != 0:
+        raise _study.Refused(f"osaudit does not pass the report:\n{out}")
+    deliver(root)
+    _study.next_round(root)
 
 
 def forever(root: Path, rounds: int | None = None, agent: str | None = None,
@@ -41,6 +72,7 @@ def forever(root: Path, rounds: int | None = None, agent: str | None = None,
             say: Say = lambda s: print(s, flush=True)) -> list[_study.Verdict]:
     """Run until `rounds` confirmations or `attempts` attempts were made (None: without end)."""
     _study.init(root)
+    resume(root)
     verdicts: list[_study.Verdict] = []
     made = 0
     while rounds is None or len(verdicts) < rounds:
@@ -76,8 +108,7 @@ def forever(root: Path, rounds: int | None = None, agent: str | None = None,
         code, out = report(root)
         if code != 0:
             raise _study.Refused(f"osaudit does not pass the report:\n{out}")
-        if (why := publish(root)) is not None:
-            print(f"ar: {why}", file=sys.stderr)
+        deliver(root)
         if not load(root).rounds:
             say(f"round {v.round} spent the held-out data, and data.confirm has no {{round}}: "
                 "stopping")

@@ -43,7 +43,7 @@ When asked to "set up autoresearch", run these steps in the repository you were 
    Without systemd, run `ar forever` under any supervisor (the `ExecStart` of `ar service print`).
 
 5. Tell the user the unit name, that `REPORT.md` and `ar/ledger.toml` grow with every round, and that `ar service uninstall` stops it.
-   If the repository has a remote `origin`, every round is pushed to it.
+   If the repository has a remote `origin`, every round is pushed to it, and with `git.merge_into` merged into that branch (see [A study inside a repository](#a-study-inside-a-repository)).
 
 ## The study
 
@@ -87,6 +87,10 @@ command = ["python", "-m", "pytest", "-q"]
 alpha = 0.05                # the study's false discovery rate, across all its tests
 fdr = "lord++"              # each test's level from one online budget ("none": alpha each)
 
+[git]                       # optional: see "A study inside a repository"
+branch = "ar/toy"           # the study's branch (default: the current one)
+merge_into = "main"         # merged into origin's main after each round
+
 [novelty]                   # optional: novelty before design (see "Novelty first")
 min_papers = 3              # papers read in full a precheck cites, unless novel to our knowledge
 fresh_days = 7              # an older precheck is redone before launch
@@ -115,7 +119,7 @@ Without `{round}` in `data.confirm` the study has one round, and `ar forever` st
     ar discover [K]  a GO round becomes a phenomenon; its child ideas are vetted, exported
     ar report        results/search.json, ar/experiment.toml, REPORT.md; then osaudit
     ar next          the next round: fresh held-out data, a new baseline
-    ar forever       vet, loop, confirm, report, push, next, until the question is exhausted (--rounds N, --attempts N)
+    ar forever       vet, loop, confirm, report, push, merge, next, until the question is exhausted (--rounds N, --attempts N)
     ar service       install | print | status | uninstall
 
 One line per attempt (`attempt 2: discard -0.954731 (delta -0.942216 vs threshold 0.0104527)`), `--json` for objects, nothing when there is nothing to say.
@@ -140,7 +144,15 @@ A study can be one directory of a larger repository, shared with other work: `au
 - the agent's workspace holds the study's files, without the held-out data; the agent's sandbox masks the repository's git directory, its main working tree and the checkout of the study;
 - runs and the guard see the study's files only: `ar doctor` finds a command that reads a file of the repository outside the study (`doctor/outside`).
 
-`ar` commits with the repository's hooks. Run the study in a checkout of its own, on its own branch (`git worktree add -b ar/<study> DIR main`): other users of the main checkout then never see `ar` commit under them.
+`ar` commits with the repository's hooks. Run the study in a checkout of its own, on its own branch (`git worktree add -b ar/<study> DIR main`): other users of the main checkout then never see `ar` commit under them. When the repository's main branch moves constantly (other agents, sync jobs), declare both branches:
+
+```toml
+[git]
+branch = "ar/<study>"     # ar refuses to run in a checkout on another branch (default: the current one)
+merge_into = "main"       # after each round's push, merged into origin's main
+```
+
+After each round's report and push, `ar forever` fetches `merge_into` from origin and merges the study's branch into it, in a worktree of its own that holds the study's files only (never a checkout anyone uses): a fast-forward when it did not move, else a merge commit. The merge runs the repository's hooks (never `--no-verify`), then is pushed, never forced; a push refused because `merge_into` moved meanwhile is merged again on its new tip (3 tries). On a conflict, a refusing hook or a refused push, the merge is aborted, nothing is pushed, the worktree is removed, and `ar forever` stops (exit 1) with what to do: merge `origin/<merge_into>` into the study's branch in its checkout, resolve, commit, and start `ar forever` again; it merges the confirmed round before it starts the next one. The next round's held-out data is written only after the merge, so `merge_into` never holds unspent held-out data. `ar doctor` finds a checkout on the wrong branch (`doctor/branch`) and an `origin` that does not answer (`doctor/merge`).
 
 ## Novelty first
 
