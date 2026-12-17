@@ -56,6 +56,11 @@ def test_go_round_becomes_a_phenomenon_with_vetted_children(go_round: Any,
     root = go_round({"phenomenon-r0": [{"reply": {"statement": STATEMENT,
                                                   "children": CHILDREN}}],
                      "why-a-cubic-fits": [survives()], "degree-law": [known()]})
+    other = tmp_path / "other" / "ideas"
+    other.mkdir(parents=True)
+    (other / "queue.toml").write_text(
+        'schema = "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/'
+        'idea-queue-v1.json"\norder = ["old-idea"]\n')
     d = _phenomena.discover(root, fetch=fetch)
     c = tomllib.loads((root / "claims" / "phenomenon-r0.toml").read_text())
     assert c["kind"] == "phenomenon" and c["statement"] == STATEMENT
@@ -63,7 +68,9 @@ def test_go_round_becomes_a_phenomenon_with_vetted_children(go_round: Any,
     assert c["phenomenon"]["effect"]["p_value"] < 0.01
     assert [o.status for o in d.children] == ["launchable", "dropped"]
     exported = sorted((tmp_path / "other" / "ideas").glob("*.toml"))
-    assert [p.name for p in exported] == ["why-a-cubic-fits.toml"]  # only the survivor
+    assert [p.name for p in exported] == ["queue.toml", "why-a-cubic-fits.toml"]
+    queue = tomllib.loads(exported.pop(0).read_text())
+    assert queue["order"] == ["old-idea", "why-a-cubic-fits"]  # only the survivor, queued
     x = tomllib.loads(exported[0].read_text())
     assert x["purpose"] == "explanation" and x["precheck"]["verified"]
     assert x["origin"][0].startswith("prereg/")

@@ -8,7 +8,8 @@ explanation, a law, a contradiction, a test of generality), each with the claim 
 `ar` writes the statement as `claims/phenomenon-r<k>.toml` (claim-v1, kind phenomenon), writes
 the children into ideas/, and vets each one (`ar vet`). Only the children whose claims survive
 the literature check are exported, as idea-v1 files, into `[discovery] export` (another
-project's idea folder, e.g. latent-programs' `latent-space/ideas/`), never written there before.
+project's idea folder, e.g. latent-programs' `latent-space/ideas/`), never written there before,
+and appended to that folder's `queue.toml`.
 A phenomenon names an effect; it explains nothing: explanations are its children.
 """
 
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import tomllib
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -152,7 +154,8 @@ def discover(root: Path, k: int | None = None, agent: str | None = None,
 
 
 def export(root: Path, idea_id: str, into: Path) -> str:
-    """Copy a vetted idea into another project's idea folder, under a name not taken there."""
+    """Copy a vetted idea into another project's idea folder, under a name not taken there,
+    and append it to that folder's queue.toml (created if absent)."""
     doc = _ideas.load(root, idea_id)
     into = into if into.is_absolute() else root / into
     into.mkdir(parents=True, exist_ok=True)
@@ -162,4 +165,7 @@ def export(root: Path, idea_id: str, into: Path) -> str:
     if errs := validate(doc, "idea-v1"):
         raise StudyError(f"export of {idea_id}: " + "; ".join(errs))
     (into / f"{name}.toml").write_text(dumps(doc))
+    queue = into / "queue.toml"  # idea-queue-v1: every open idea is queued
+    order = list(tomllib.loads(queue.read_text())["order"]) if queue.exists() else []
+    queue.write_text(dumps({"schema": url("idea-queue-v1"), "order": [*order, name]}))
     return str(into / f"{name}.toml")

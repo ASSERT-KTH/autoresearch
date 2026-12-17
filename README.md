@@ -196,7 +196,7 @@ A round that ends GO confirmed an effect, not an explanation. With a `[discovery
 
 1. The reader gets the diff between the round's two arms and the confirmed comparison.
 2. It names the phenomenon in one sentence (`claims/phenomenon-r<k>.toml`, kind phenomenon, judged by its round) and proposes at most `children` child ideas, each with the claim it would make: an explanation, a law, a contradiction, a test of generality.
-3. Each child is vetted (Novelty first). Only the survivors are copied, as idea-v1 files, into `export`: another project's idea folder.
+3. Each child is vetted (Novelty first). Only the survivors are copied, as idea-v1 files, into `export`, another project's idea folder, and appended to its `queue.toml` (idea-queue-v1). Fields a project adds to idea-v1 for itself are not written.
 
 ```toml
 [discovery]
