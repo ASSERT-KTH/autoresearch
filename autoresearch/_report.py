@@ -22,7 +22,7 @@ from typing import Any
 from . import _git, _ledger, _run
 from ._config import Config, load
 from ._schema import url, validate
-from ._study import EXPERIMENT, StudyError, _clean, decision, log_path, osaudit_toml
+from ._study import EXPERIMENT, StudyError, _clean, alpha_of, decision, log_path, osaudit_toml
 from ._toml import dumps, front_matter
 
 SEARCH_RESULTS = "results/search.json"
@@ -67,7 +67,8 @@ def _confirm_text(k: int, c: dict[str, Any], verdict: str) -> str:
         f"seeds, the best commit of the round scored a mean of {fmt(arms['best']['mean'])} and "
         f"the round's baseline {fmt(arms['baseline']['mean'])}, a mean paired difference of "
         f"{fmt(cmp['diff_mean'])} for the best commit (one-sided exact sign-flip p = "
-        f"{fmt(cmp['p_value'])}). Verdict: {verdict}.\n")
+        f"{fmt(cmp['p_value'])}), against the level its registration fixed from the study's "
+        f"false-discovery budget. Verdict: {verdict}.\n")
 
 
 def _confirmations(root: Path) -> list[tuple[int, str, dict[str, Any]]]:
@@ -130,7 +131,8 @@ def report(root: Path) -> tuple[int, str]:
     verdicts, depends = [], [{"file": SEARCH_RESULTS, "instruments": [_run.SEARCH]}]
     for k, path, c in confirmations:
         cmp, prov = c["comparison"], c["provenance"]
-        verdict = decision(cmp, cfg.alpha)
+        alpha = alpha_of(root, prov["study"])
+        verdict = decision(cmp, alpha)
         body += _confirm_text(k, c, verdict)
         runs.append({"name": f"confirm-r{k}", "host": "local",
                      "command": shlex.join(prov["command"]), "code": [_run.COMPARE],
@@ -138,9 +140,9 @@ def report(root: Path) -> tuple[int, str]:
         evidence.append({
             "claim": f"round {k}'s best commit beats its baseline on {cfg.metric} on "
                      f"{prov['inputs'][0]['path']}",
-            "strength": {name: _level(cmp, cfg.alpha)},
+            "strength": {name: _level(cmp, alpha)},
             "basis": f"{cmp['n']} paired seeds, mean difference {fmt(cmp['diff_mean'])}, "
-                     f"p {fmt(cmp['p_value'])}, alpha {cfg.alpha}",
+                     f"p {fmt(cmp['p_value'])}, alpha {fmt(alpha)}",
             "findings": f"../REPORT.md#round-r{k}-confirmatory"})
         verdicts.append({"name": f"H{k}", "decision": verdict, "results": path})
         depends.append(_depends(cfg, root, k, path, c))

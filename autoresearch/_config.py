@@ -124,7 +124,16 @@ class Config:
 
     @property
     def alpha(self) -> float:
+        """The false discovery rate of the study (with fdr = "none": each test's level)."""
         return float(self.raw.get("confirm", {}).get("alpha", 0.05))
+
+    @property
+    def fdr(self) -> str:
+        return str(self.raw.get("confirm", {}).get("fdr", "lord++"))
+
+    @property
+    def w0(self) -> float:
+        return float(self.raw.get("confirm", {}).get("w0", self.alpha / 2))
 
     def is_mutable(self, path: str) -> bool:
         return any(fnmatch(path, g) for g in self.mutable) and not self.is_protected(path)

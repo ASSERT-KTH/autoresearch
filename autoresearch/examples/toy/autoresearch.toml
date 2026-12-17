@@ -13,7 +13,7 @@ frozen = ["prepare.py", "make_data.py", "experiments/eval.py", "data/*"]
 command = ["python", "experiments/eval.py", "--seed", "{seed}", "{data}"]
 seeds_per_attempt = 1
 noise_seeds = 5
-confirm_seeds = 10
+confirm_seeds = 14
 
 [budget]
 run_seconds = 120

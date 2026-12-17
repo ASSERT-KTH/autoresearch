@@ -111,7 +111,9 @@ def test_full_study_ends_with_silent_osaudit(make_study: Make,
     _study.loop(root, iterations=3)
     verdict = _study.confirm(root)
     assert verdict.decision == "GO"
-    assert verdict.comparison["n"] == 10 and verdict.comparison["p_value"] < 0.01
+    assert verdict.comparison["n"] == 14 and verdict.comparison["p_value"] < 0.01
+    [test] = _ledger.tests(root)  # the first test of the study's false-discovery budget
+    assert test["claim"] == "r0" and test["rejected"] and test["alpha"] < 0.05
     code, out = report(root)
     assert out == ""
     assert code == 0

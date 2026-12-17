@@ -14,7 +14,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import _git, _lit, _run, _vet, _workspace
+from . import _git, _lit, _run, _study, _vet, _workspace
 from ._agents._claude_code import agent_env
 from ._config import Config, ConfigError, load
 
@@ -64,6 +64,12 @@ def check(root: Path) -> list[Finding]:
         out.append(Finding("doctor/instrument", f"{_run.COMPARE} predates held-out isolation: "
                            "an attempt's code can read every round's held-out data",
                            "start a new study with `ar init` (the instrument is pinned)"))
+    a, _ = _study.next_test(cfg, root)
+    if 2.0 ** -cfg.run("confirm_seeds") >= a:
+        need = math.ceil(-math.log2(a)) + 1
+        out.append(Finding("doctor/power", f"the next confirmation tests at alpha {a:.3g}: "
+                           f"{cfg.run('confirm_seeds')} seeds cannot get an exact sign-flip p "
+                           "below it", f"run.confirm_seeds = {need} (or more)"))
     if cfg.rounds and cfg.holdout_command:
         out += _holdout_probe(cfg.holdout_command, root)
     agent = cfg.agent

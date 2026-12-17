@@ -1,4 +1,5 @@
-"""`ar/ledger.toml` (ledger-v1): one [[attempts]] table per attempt, the baseline first.
+"""`ar/ledger.toml` (ledger-v1): one [[attempts]] table per attempt, the baseline first, and one
+[[tests]] table per confirmatory test, in order: the false-discovery budget's history (_fdr).
 
 Appended, never rewritten: an attempt's table is added at the end of the file, and the whole
 file is validated before it is written. A field without a value is absent (TOML has no null).
@@ -24,12 +25,17 @@ def read(root: Path) -> list[dict[str, Any]]:
     return list(tomllib.loads(p.read_text())["attempts"])
 
 
-def append(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
+def tests(root: Path) -> list[dict[str, Any]]:
+    p = root / PATH
+    return list(tomllib.loads(p.read_text()).get("tests", [])) if p.exists() else []
+
+
+def append(root: Path, entry: dict[str, Any], table: str = "attempts") -> dict[str, Any]:
     attempt = {k: v for k, v in entry.items() if v is not None}
     attempt["at"] = datetime.now(UTC).isoformat(timespec="seconds")
     p = root / PATH
     head = p.read_text() if p.exists() else dumps({"schema": url("ledger-v1")})
-    text = head + dumps({"attempts": [attempt]})
+    text = head + dumps({table: [attempt]})
     problems = validate(tomllib.loads(text), "ledger-v1")
     if problems:
         raise ValueError("ledger-v1: " + "; ".join(problems))

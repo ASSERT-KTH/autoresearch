@@ -130,6 +130,37 @@
         }
       },
       "description": "Optional: each registered check (an integrity check, a DISASTER bar) with the decisions it gates."
+    },
+    "online_fdr": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rule",
+        "test",
+        "level",
+        "w0"
+      ],
+      "description": "The level `alpha` was set by an online false-discovery rule over all confirmatory tests of the study, not chosen: the rule, this test's number, the study's false discovery rate and the initial wealth.",
+      "properties": {
+        "rule": {
+          "enum": [
+            "lord++"
+          ]
+        },
+        "test": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "level": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "exclusiveMaximum": 1
+        },
+        "w0": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
     }
   },
   "required": [

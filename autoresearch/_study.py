@@ -22,13 +22,14 @@ import math
 import shutil
 import subprocess
 import tempfile
+import tomllib
 from dataclasses import dataclass
 from datetime import date
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
-from . import _gate, _git, _ideas, _ledger, _run, _vet, _workspace
+from . import _fdr, _gate, _git, _ideas, _ledger, _run, _vet, _workspace
 from ._agents import backend as make_backend
 from ._agents._payload import build as build_payload
 from ._config import Config, load
@@ -291,7 +292,8 @@ def confirm(root: Path) -> Verdict:
     _snapshot(cfg, root, best, best_arm)
     _snapshot(cfg, root, origin, base_arm)
     seeds = cfg.run("confirm_seeds")
-    m, d, a = cfg.metric, cfg.confirm_of(k), cfg.alpha
+    m, d = cfg.metric, cfg.confirm_of(k)
+    a, online = next_test(cfg, root)
     if not (root / d).is_file():
         raise StudyError(f"{d}, the held-out data of round {k}, does not exist")
     prereg = f"prereg/{date.today().isoformat()}-{EXPERIMENT}-r{k}.md"
@@ -310,6 +312,7 @@ def confirm(root: Path) -> Verdict:
         "go": f"comparison.p_value < {a} and comparison.diff_mean > 0",
         "stop": f"comparison.p_value >= {a} or comparison.diff_mean <= 0",
         "disaster": "a run of either arm fails or prints no finite metric",
+        **({"online_fdr": online} if online else {}),
     }
     if problems := validate(fm, "prereg-v1"):
         raise StudyError("; ".join(problems))
@@ -327,8 +330,33 @@ def confirm(root: Path) -> Verdict:
                         cfg.run_seconds * seeds * 2 + 60)
     if out.results is None:
         raise Refused(f"confirmation {out.status}: {out.reason}")
+    verdict = decision(out.results["comparison"], a)
+    record_test(root, f"r{k}", a, float(out.results["comparison"]["p_value"]), verdict == "GO",
+                output)
     _git.commit_all(root, f"ar: round {k} confirmation results")
-    return Verdict(k, decision(out.results["comparison"], a), out.results["comparison"], prereg)
+    return Verdict(k, verdict, out.results["comparison"], prereg)
+
+
+def next_test(cfg: Config, root: Path) -> tuple[float, dict[str, Any] | None]:
+    """The level of the study's next confirmatory test, and how it was set (None: fixed)."""
+    if cfg.fdr == "none":
+        return cfg.alpha, None
+    done = _ledger.tests(root)
+    a = _fdr.alpha_next([bool(t["rejected"]) for t in done], cfg.alpha, cfg.w0)
+    return a, {"rule": "lord++", "test": len(done) + 1, "level": cfg.alpha, "w0": cfg.w0}
+
+
+def record_test(root: Path, claim: str, alpha: float, p: float, rejected: bool,
+                results: str) -> None:
+    _ledger.append(root, {"n": len(_ledger.tests(root)) + 1, "claim": claim, "alpha": alpha,
+                          "p": p, "rejected": rejected, "results": results}, table="tests")
+
+
+def alpha_of(root: Path, prereg: str) -> float:
+    """The level a registration fixed (its front matter's alpha)."""
+    text = (root / prereg).read_text()
+    head = text.split("+++")[1] if text.startswith("+++") else ""
+    return float(tomllib.loads(head)["alpha"])
 
 
 def decision(comparison: dict[str, Any], alpha: float) -> str:

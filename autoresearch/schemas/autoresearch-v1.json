@@ -234,7 +234,21 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "exclusiveMaximum": 1,
-          "default": 0.05
+          "default": 0.05,
+          "description": "The study's false discovery rate (with fdr = \"none\": the level of each test)."
+        },
+        "fdr": {
+          "enum": [
+            "lord++",
+            "none"
+          ],
+          "default": "lord++",
+          "description": "lord++: every confirmatory test takes its level from one online false-discovery budget across the study (ar/ledger.toml [[tests]]); none: each test at alpha."
+        },
+        "w0": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "LORD++ initial wealth, at most alpha (default alpha/2)."
         }
       }
     },
