@@ -15,7 +15,7 @@ from autoresearch._config import ConfigError, load
 from autoresearch._report import report
 from autoresearch._run import osaudit
 
-from .conftest import Make, git, needs_bwrap
+from .conftest import Make, git
 
 SUB = "studies/toy"
 
@@ -124,11 +124,20 @@ def test_doctor_finds_a_command_reading_outside_the_study(make_study: Make) -> N
     assert len(found) == 1 and "../../other/data.txt" in found[0].message
 
 
-@needs_bwrap
-def test_agent_sandbox_masks_the_repository(make_study: Make, tmp_path: Path) -> None:
-    from autoresearch._agents._claude_code import ClaudeCode
+def test_agent_sandbox_masks_the_repository(make_study: Make, tmp_path: Path,
+                                            monkeypatch: pytest.MonkeyPatch) -> None:
+    """The agent's sandbox is given the repository's walls to mask (bwrap's own handling of
+    them is tested in test_agents; here they would be under /tmp, which it empties anyway)."""
+    from autoresearch._agents import _claude_code
     root = make_study(sub=SUB, **{'backend = "scripted"': 'backend = "claude-code"'})
     repo = root.parent.parent
-    argv = ClaudeCode(load(root)).argv(tmp_path / "space", "hi")
-    masked = [argv[i + 1] for i, a in enumerate(argv) if a == "--tmpfs"]
-    assert str(repo / ".git") in masked and str(repo) in masked
+    seen: list[Path] = []
+    monkeypatch.setattr(_claude_code, "bwrap_problem", lambda: None)
+
+    def sandbox(wt: Path, hidden: list[Path], masked: list[Path], *rest: object) -> list[str]:
+        seen.extend(masked)
+        return ["bwrap"]
+
+    monkeypatch.setattr(_claude_code, "sandbox", sandbox)
+    _claude_code.ClaudeCode(load(root)).argv(tmp_path / "space", "hi")
+    assert seen == [repo / ".git", repo]
