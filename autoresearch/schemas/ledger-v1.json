@@ -55,7 +55,7 @@
           "commit": {
             "type": "string",
             "pattern": "^[0-9a-f]{40}$",
-            "description": "The attempt's commit, kept alive by refs/ar/attempts/<n>; absent when nothing was changed."
+            "description": "The attempt's commit, kept alive by refs/ar/attempts/<n> (refs/ar/<dir>/attempts/<n> for a study in directory <dir> of its repository); absent when nothing was changed."
           },
           "patch_id": {
             "type": "string",

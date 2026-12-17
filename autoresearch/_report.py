@@ -55,7 +55,7 @@ def _search_text(cfg: Config, s: dict[str, Any]) -> str:
         f"and the best kept commit {fmt(s['best'])}. The noise floor of the first baseline is a "
         f"standard deviation of {fmt(s['noise_sd'])}, and an attempt was kept only if it beat the "
         f"best by more than its round's threshold. Every attempt is a table of `ar/ledger.toml`, "
-        "and its commit stays under `refs/ar/attempts/`.\n")
+        f"and its commit stays under `{cfg.attempts_ref}/`.\n")
 
 
 def _confirm_text(k: int, c: dict[str, Any], verdict: str) -> str:

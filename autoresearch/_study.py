@@ -179,8 +179,9 @@ def step(root: Path, agent: str | None = None) -> dict[str, Any]:
                              "idea": idea_id, "backend": be.name, "best": best,
                              "threshold": threshold}
     tmp = Path(tempfile.mkdtemp(prefix=f"ar-{root.resolve().name}-{n}-"))
-    wt = tmp / "wt"
-    _git.git(root, "worktree", "add", "-q", "--detach", str(wt), base)
+    top = tmp / "wt"
+    wt = top / cfg.prefix  # the study's directory in a worktree of its whole repository
+    _git.worktree(root, top, base, cfg.prefix)
     reply: dict[str, Any] = {}
     try:
         space = tmp / "agent"
@@ -191,10 +192,11 @@ def step(root: Path, agent: str | None = None) -> dict[str, Any]:
         entry["transcript"], reply = run.transcript, run.reply
         decision, reason = _attempt(cfg, root, wt, base, lines, entry, run.ok, run.reason)
     finally:
-        _git.git(root, "worktree", "remove", "--force", str(wt), check=False)
+        _git.git(root, "worktree", "remove", "--force", str(top), check=False)
         shutil.rmtree(tmp, ignore_errors=True)
+        _git.git(root, "worktree", "prune", check=False)
     if entry.get("commit"):
-        _git.git(root, "update-ref", f"refs/ar/attempts/{n}", entry["commit"])
+        _git.git(root, "update-ref", f"{cfg.attempts_ref}/{n}", entry["commit"])
     if idea_id:
         _ideas.start(root, idea_id, EXPERIMENT, f"attempt {n}: {decision}")
     proposed = reply.get("ideas") if isinstance(reply.get("ideas"), list) else []
