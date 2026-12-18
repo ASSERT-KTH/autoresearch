@@ -65,7 +65,7 @@ seeds_per_attempt = 1
 noise_seeds = 5
 confirm_seeds = 10
 sandbox = true              # every run under bubblewrap, out of sight of the held-out data
-sandbox_share = []          # what a sandboxed run keeps: "net", "dbus" (unset: both; see Limits)
+sandbox_share = []          # what a sandboxed run keeps: "net", "dbus" (unset: "net"; see Limits)
 
 [budget]
 run_seconds = 120
@@ -244,7 +244,7 @@ A backend implements `run(worktree, payload, timeout) -> AgentRun` and registers
   - `net`: the run can send what it sees anywhere, and reach services on the host's loopback (a local file server, an SSH daemon with the user's keys) that read files outside the sandbox.
   - On the remote machine, the mutable code sees what the wrapper sends: the run's copy (never another round's held-out data), and whatever earlier runs left there. A wrapper sends the copy only, to a fresh directory per run.
 
-  Unset, `run.sandbox_share` keeps both open, as before the key existed: a sandboxed run hides the held-out files, not the network or the bus. Declare `[]` unless the run needs them.
+  Unset, `run.sandbox_share` is `["net"]`: a sandboxed run keeps the network, never the bus unless declared. Declare `[]` unless the run needs the network.
 - The agent's sandbox keeps the network, for its API: the agent can send what it sees anywhere and reach services on the host's loopback, and abstract Unix sockets (an X server's, `@/tmp/.X11-unix/X0`) live in the network namespace, out of reach of any mount. It reads the keys `agent.secrets` hands it.
 
 ## Runs on a remote GPU

@@ -64,7 +64,7 @@ def check(root: Path) -> list[Finding]:
     if cfg.run_sandbox and bwrap:
         out.append(Finding("doctor/sandbox", f"{bwrap}: runs cannot be sandboxed",
                            f"{BWRAP_FIX}, or set run.sandbox = false"))
-    if (root / _run.COMPARE).exists() and cfg.run_share is not None and not _run.confines(root):
+    if (root / _run.COMPARE).exists() and cfg.run_sandbox and not _run.confines(root):
         out.append(Finding("doctor/instrument", f"{_run.COMPARE} predates run.sandbox_share: "
                            "runs keep the network and the session bus whatever it says",
                            "start a new study with `ar init` (the instrument is pinned)"))

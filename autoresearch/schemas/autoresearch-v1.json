@@ -119,7 +119,7 @@
               "dbus"
             ]
           },
-          "description": "What a sandboxed run keeps, everything else being cut: `net` (the network), `dbus` (the D-Bus session bus, hence the keyring); [] cuts both. For a frozen run command that sends the evaluation to a remote machine (a GPU) and waits for it. Held-out data stays out of sight either way. Unset: the network and the session's sockets stay reachable, as before this key (an instrument pinned by an older `ar init` cannot cut them: `ar doctor` says so)."
+          "description": "What a sandboxed run keeps, everything else being cut: `net` (the network), `dbus` (the D-Bus session bus, hence the keyring); [] cuts both. For a frozen run command that sends the evaluation to a remote machine (a GPU) and waits for it. Held-out data stays out of sight either way. Unset: [\"net\"], the network stays and the session's sockets are cut (an instrument pinned by an older `ar init` cannot cut them: `ar doctor` says so)."
         }
       }
     },
