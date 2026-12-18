@@ -92,3 +92,29 @@ def test_doctor_finds_a_bwrap_that_cannot_start(make_study: Make, tmp_path: Path
         bwrap_problem.cache_clear()
     assert len(found) == 1 and "uid map: Permission denied" in found[0].message
     assert "userns" in found[0].fix
+
+
+def test_bwrap_fix_names_the_narrowest_fix(tmp_path: Path,
+                                           monkeypatch: pytest.MonkeyPatch) -> None:
+    from autoresearch._agents import _claude_code
+    which = "autoresearch._agents._claude_code.shutil.which"
+    sysctl, apparmor = tmp_path / "restrict", tmp_path / "apparmor.d"
+    apparmor.mkdir()
+    monkeypatch.setattr(which, lambda name: "/usr/bin/bwrap")
+    sysctl.write_text("1\n")
+    fix = _claude_code.bwrap_fix(sysctl, apparmor)  # Ubuntu 24.04: ar's profile
+    profile = Path(_claude_code.__file__).parent.parent / "templates" / "apparmor-bwrap"
+    assert f"sudo install -m644 {profile} {apparmor / 'bwrap'}" in fix and profile.is_file()
+    assert "userns" in profile.read_text() and "every program" in fix
+    (apparmor / "bwrap-userns-restrict").write_text("")  # later: the distribution's
+    fix = _claude_code.bwrap_fix(sysctl, apparmor)
+    assert fix.endswith(f"sudo apparmor_parser -r {apparmor / 'bwrap-userns-restrict'}")
+    sysctl.write_text("0\n")  # not AppArmor: no profile to suggest
+    assert "apparmor" not in _claude_code.bwrap_fix(sysctl, apparmor).lower()
+    monkeypatch.setattr(which, lambda name: "/opt/bin/bwrap")
+    sysctl.write_text("1\n")
+    (apparmor / "bwrap-userns-restrict").unlink()
+    assert "edit its path /usr/bin/bwrap to /opt/bin/bwrap" in _claude_code.bwrap_fix(
+        sysctl, apparmor)
+    monkeypatch.setattr(which, lambda name: None)
+    assert _claude_code.bwrap_fix(sysctl, apparmor).startswith("install bubblewrap")

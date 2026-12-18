@@ -1,0 +1,10 @@
+# AppArmor profile letting /usr/bin/bwrap, and only it, create user namespaces, where
+# kernel.apparmor_restrict_unprivileged_userns = 1 (Ubuntu 23.10 and later). Written by `ar`;
+# `ar doctor` prints how to install it. Same pattern as Ubuntu's /etc/apparmor.d/flatpak.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+  include if exists <local/bwrap>
+}
