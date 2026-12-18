@@ -44,6 +44,7 @@ def check(root: Path) -> list[Finding]:
     except ConfigError as e:
         return [Finding("doctor/config", str(e),
                         f"write autoresearch.toml, schema {SCHEMA} (example: `ar new toy DIR`)")]
+    out += _branches(cfg, root)
     if dirty := _git.dirty(root):
         out.append(Finding("doctor/dirty", f"uncommitted: {', '.join(dirty[:5])}",
                            "commit or remove them: `ar` commits on top of a clean tree"))
@@ -131,6 +132,35 @@ def _outside(cfg: Config) -> list[Finding]:
                                    f"directory {cfg.prefix}: its runs see the study's files only",
                                    "move it into the study (a frozen file)"))
     return out
+
+
+def _branches(cfg: Config, root: Path) -> list[Finding]:
+    """The checkout is on the study's branch, never on the one it is merged into; origin has
+    that branch and answers (`ar forever` pushes and merges unattended)."""
+    on = _git.branch(root)
+    if cfg.branch and on != cfg.branch:
+        return [Finding("doctor/branch", f"the study's checkout is on {on}, git.branch is "
+                        f"{cfg.branch}", f"run ar in a checkout of {cfg.branch}: git worktree "
+                        f"add DIR {cfg.branch}")]
+    if not cfg.merge_into:
+        return []
+    if on == cfg.merge_into:
+        return [Finding("doctor/branch", f"the study runs on {on}, the branch git.merge_into "
+                        "names: others' commits would land under it",
+                        f"a branch and a checkout of its own: git worktree add -b ar/<study> "
+                        f"DIR {on}, and git.branch")]
+    try:
+        r = subprocess.run(["git", "-C", str(root), "ls-remote", "--exit-code", "origin",
+                            f"refs/heads/{cfg.merge_into}"], capture_output=True, text=True,
+                           timeout=60, check=False, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        r = subprocess.CompletedProcess([], 1, "", "no answer in 60 s")
+    if r.returncode != 0:
+        tail = (r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1][:200]
+        return [Finding("doctor/merge", f"origin has no branch {cfg.merge_into} that ar can "
+                        f"reach: {tail}", "add the remote origin, with credentials that work "
+                        "unattended, or remove git.merge_into")]
+    return []
 
 
 def _run_probe(command: list[str], data: str, metric: str, timeout: int,

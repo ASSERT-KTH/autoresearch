@@ -132,6 +132,18 @@ class Config:
         return Config(self.root, raw, self.prefix)
 
     @property
+    def branch(self) -> str | None:
+        """The study's branch (git.branch); None: whichever is checked out."""
+        b = self.raw.get("git", {}).get("branch")
+        return str(b) if b else None
+
+    @property
+    def merge_into(self) -> str | None:
+        """The branch of origin each round is merged into (git.merge_into); None: none."""
+        m = self.raw.get("git", {}).get("merge_into")
+        return str(m) if m else None
+
+    @property
     def guard(self) -> list[str] | None:
         g = self.raw.get("guard")
         return list(g["command"]) if g else None
@@ -177,6 +189,9 @@ def load(root: Path) -> Config:
         if out:
             raise ConfigError(f"{path}: {where}: {', '.join(out)} not in the study: paths are "
                               "relative to the directory of autoresearch.toml and stay in it")
+    if cfg.merge_into and cfg.merge_into == cfg.branch:
+        raise ConfigError(f"{path}: git.merge_into is git.branch: the study needs a branch of "
+                          "its own, merged into the other")
     if cfg.prefix and not _git.ref_ok(f"{cfg.attempts_ref}/0"):
         raise ConfigError(f"{path}: the study's directory {cfg.prefix} cannot name a git ref "
                           f"({cfg.attempts_ref}): rename it")

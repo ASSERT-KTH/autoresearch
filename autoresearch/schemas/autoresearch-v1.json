@@ -252,6 +252,23 @@
         }
       }
     },
+    "git": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The study's branch and the branch it is merged into. A study whose repository is shared works on a branch of its own, in a checkout of its own; `ar forever` merges it into `merge_into` after each round.",
+      "properties": {
+        "branch": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The study's working branch: `ar` refuses to run in a checkout on another one. Default: the branch checked out."
+        },
+        "merge_into": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A branch of origin that others move (e.g. main). After each round's push, `ar forever` fetches it and merges the study's branch into it, in a worktree of its own: a fast-forward when it did not move, else a merge commit, with the repository's hooks; then pushes, never forcing. A conflict or a refusing hook aborts the merge, pushes nothing, and stops `ar forever` (exit 1) with what to do."
+        }
+      }
+    },
     "novelty": {
       "type": "object",
       "additionalProperties": false,

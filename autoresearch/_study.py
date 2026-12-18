@@ -63,6 +63,15 @@ class Verdict:
 
 
 def _clean(root: Path) -> None:
+    """The study's checkout is on its branch and has no uncommitted change in the study."""
+    cfg = load(root)
+    on = _git.branch(root)
+    if cfg.branch and on != cfg.branch:
+        raise StudyError(f"the study's checkout is on {on}, git.branch is {cfg.branch}: run ar "
+                         f"in a checkout of {cfg.branch} (git worktree add DIR {cfg.branch})")
+    if cfg.merge_into and on == cfg.merge_into:
+        raise StudyError(f"the study's checkout is on {on}, which git.merge_into names: give the "
+                         "study a branch of its own (git.branch, git worktree add -b)")
     d = _git.dirty(root)
     if d:
         raise StudyError(f"commit or remove first, the tree is not clean: {', '.join(d[:5])}")
