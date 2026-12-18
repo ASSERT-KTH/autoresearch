@@ -5,6 +5,12 @@ worktree and the agent's own state directories; the held-out data is hidden (an 
 its place, in the worktree and in the study) and so is the study's `.git` (whose objects hold
 that data too): the agent can neither edit the study outside its worktree nor look at the data
 of the confirmation. The network stays up: the agent needs its API.
+
+The user's session is out of reach too: /run (the session bus, and through it systemd, which
+starts processes outside any sandbox; docker; the ssh and gpg agents), ~/.ssh, ~/.gnupg and
+every socket an environment variable names. A socket on a read-only mount still accepts
+connections, so a read-only view of / alone would leave all of them open. An agent CLI that
+reads its API keys from the keyring gets the keys `agent.secrets` names, and only those.
 """
 
 from __future__ import annotations
@@ -13,6 +19,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 from functools import cache
@@ -24,6 +31,8 @@ from .._config import Config
 from . import AgentRun, _payload, last_json_object, register
 
 STATE = (".claude", ".claude.json", ".cache", ".config", ".local/state", ".local/share", ".npm")
+PRIVATE = (".ssh", ".gnupg")  # keys, and the sockets of their agents
+KEYS = "/tmp/.ar-keys"        # in the sandbox: the keys of agent.secrets and a keyring serving them
 
 
 def agent_env() -> dict[str, str]:
@@ -73,21 +82,72 @@ def last_line(*texts: str) -> str:
     return ""
 
 
-def session_bus() -> Path:
-    """The user's D-Bus session socket: the keyring (Secret Service) is reached through it."""
-    return Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "bus"
+class MissingKey(LookupError):
+    """A key agent.secrets names is not in the keyring."""
+
+
+def handover(secrets: list[tuple[str, str]]) -> int:
+    """The keys `secrets` names, read from the keyring here, outside the sandbox, in a memfd
+    that bubblewrap copies into it: never in argv, the environment or a file on disk."""
+    import keyring  # the Secret Service, over the session bus the sandbox does not get
+
+    if "DBUS_SESSION_BUS_ADDRESS" not in os.environ:  # cron gives no bus address
+        os.environ["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path=/run/user/{os.getuid()}/bus"
+    keys = []
+    for service, name in secrets:
+        if (value := keyring.get_password(service, name)) is None:
+            raise MissingKey(f"agent.secrets: no key {service}/{name} in the keyring")
+        keys.append([service, name, value])
+    fd = os.memfd_create("ar-keys")
+    with open(fd, "wb", closefd=False) as f:
+        f.write(json.dumps(keys).encode())
+    os.lseek(fd, 0, os.SEEK_SET)
+    return fd
+
+
+def private(home: Path) -> list[str]:
+    """bubblewrap arguments hiding the user's session: /run, ~/.ssh, ~/.gnupg, and every
+    socket an environment variable names (/dev/null in its place)."""
+    argv = ["--tmpfs", "/run"]
+    resolv = Path("/etc/resolv.conf").resolve()  # systemd-resolved keeps it in /run
+    if resolv.is_relative_to("/run") and resolv.exists():
+        argv += ["--ro-bind", str(resolv.parent), str(resolv.parent)]
+    gone = [Path("/run"), Path("/tmp")]
+    for d in PRIVATE:
+        if (home / d).is_dir():
+            argv += ["--tmpfs", str(home / d)]
+            gone.append((home / d).resolve())
+    for value in sorted(set(os.environ.values())):
+        p = Path(value.removeprefix("unix:path=").removeprefix("unix://").split(",")[0])
+        if not p.is_absolute():
+            continue
+        try:
+            p = p.resolve(strict=True)
+            sock = stat.S_ISSOCK(p.stat().st_mode)
+        except (OSError, ValueError, RuntimeError):
+            continue
+        if sock and not any(p.is_relative_to(g) for g in gone):
+            argv += ["--ro-bind", "/dev/null", str(p)]
+    return argv
 
 
 def sandbox(worktree: Path, hidden: list[Path], masked: list[Path], home: Path,
-            writable: list[Path] | None = None, bus: bool = False) -> list[str]:
+            writable: list[Path] | None = None, keys: int | None = None) -> list[str]:
+    """bubblewrap arguments; `keys`: a file descriptor holding the keys of agent.secrets."""
     argv = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
             "--tmpfs", "/tmp", "--bind", str(worktree), str(worktree)]
     for p in [*(home / d for d in STATE), *(writable or [])]:
         if p.exists():
             argv += ["--bind", str(p), str(p)]
-    if bus and (sock := session_bus()).exists():
-        address = os.environ.get("DBUS_SESSION_BUS_ADDRESS", f"unix:path={sock}")
-        argv += ["--bind", str(sock), str(sock), "--setenv", "DBUS_SESSION_BUS_ADDRESS", address]
+    argv += private(home)
+    if keys is not None:
+        module = Path(__file__).with_name("_sandbox_keyring.py")
+        path = os.pathsep.join(p for p in (KEYS, os.environ.get("PYTHONPATH")) if p)
+        argv += ["--dir", KEYS, "--ro-bind", str(module), f"{KEYS}/ar_sandbox_keyring.py",
+                 "--perms", "0400", "--file", str(keys), f"{KEYS}/keys.json",
+                 "--setenv", "PYTHON_KEYRING_BACKEND", "ar_sandbox_keyring.Keyring",
+                 "--setenv", "PYTHONPATH", path]
+
     def visible(p: Path) -> bool:  # what lies under /tmp is gone, but for the worktree
         tmp = Path("/tmp")
         return p.exists() and (not p.is_relative_to(tmp) or p.is_relative_to(worktree))
@@ -110,7 +170,6 @@ class ClaudeCode:
     name = "claude-code"
     who = "claude"      # in the reason of a failed turn
     suffix = ".json"    # of the transcript (the agent's stdout)
-    bus = False         # bind the session bus in the sandbox
 
     def __init__(self, cfg: Config) -> None:
         self.cfg = cfg
@@ -118,6 +177,7 @@ class ClaudeCode:
         self.args = [str(a) for a in cfg.agent.get("args", [])]
         self.sandboxed = bool(cfg.agent.get("sandbox", True))
         self.writable = [Path(os.path.expanduser(str(p))) for p in cfg.agent.get("writable", [])]
+        self.secrets = [(str(s), str(n)) for s, n in cfg.agent.get("secrets", [])]
 
     def command(self, prompt: str) -> list[str]:
         return [self.binary, "-p", prompt, "--output-format", "json",
@@ -134,7 +194,7 @@ class ClaudeCode:
         except (ValueError, AttributeError):
             return stdout
 
-    def argv(self, worktree: Path, prompt: str) -> list[str]:
+    def argv(self, worktree: Path, prompt: str, keys: int | None = None) -> list[str]:
         cmd = self.command(prompt)
         if not self.sandboxed:
             return cmd
@@ -142,21 +202,26 @@ class ClaudeCode:
             raise RuntimeError(f"agent.sandbox needs bubblewrap: {why}; or set sandbox = false")
         hidden = [*worktree.glob(self.cfg.holdout_glob), *self.cfg.root.glob(self.cfg.holdout_glob)]
         masked = _git.walls(self.cfg.root)
-        return [*sandbox(worktree, hidden, masked, Path.home(), self.writable, self.bus), *cmd]
+        return [*sandbox(worktree, hidden, masked, Path.home(), self.writable, keys), *cmd]
 
-    def _exec(self, argv: list[str], cwd: Path, prompt: str,
-              timeout: int) -> subprocess.CompletedProcess[str]:
+    def _exec(self, cwd: Path, prompt: str, timeout: int) -> subprocess.CompletedProcess[str]:
         data = self.stdin(prompt)
         io: dict[str, Any] = {"stdin": subprocess.DEVNULL} if data is None else {"input": data}
-        return subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout,
-                              check=False, env=agent_env(), **io)
+        keys = handover(self.secrets) if self.sandboxed and self.secrets else None
+        try:
+            return subprocess.run(self.argv(cwd, prompt, keys), cwd=cwd, capture_output=True,
+                                  text=True, timeout=timeout, check=False, env=agent_env(),
+                                  pass_fds=() if keys is None else (keys,), **io)
+        finally:
+            if keys is not None:
+                os.close(keys)
 
     def probe(self, workspace: Path, timeout: int = 180) -> str | None:
         """One tiny turn, run exactly as an attempt is: why it fails, or None."""
         prompt = 'Reply with the JSON object {"summary": "probe"} only.'
         try:
-            r = self._exec(self.argv(workspace, prompt), workspace, prompt, timeout)
-        except (OSError, subprocess.TimeoutExpired) as e:
+            r = self._exec(workspace, prompt, timeout)
+        except (OSError, subprocess.TimeoutExpired, MissingKey) as e:
             return str(e)
         if r.returncode != 0:
             return f"exited {r.returncode}: {last_line(r.stderr, r.stdout)[:300]}"
@@ -164,17 +229,19 @@ class ClaudeCode:
 
     def run(self, worktree: Path, payload: dict[str, Any], timeout: int) -> AgentRun:
         prompt = _payload.prompt(payload)
-        argv = self.argv(worktree, prompt)
         out_dir = transcripts_dir(self.cfg.root)
         out_dir.mkdir(parents=True, exist_ok=True)
         label = payload.get("label") or f"attempt-{payload['attempt']}"
         transcript = out_dir / f"{label}{self.suffix}"
         try:
-            r = self._exec(argv, worktree, prompt, timeout)
+            r = self._exec(worktree, prompt, timeout)
         except subprocess.TimeoutExpired:
             return AgentRun(False, f"agent over {timeout} s", transcript=None)
+        except MissingKey as e:
+            return AgentRun(False, str(e))
         except OSError as e:
-            return AgentRun(False, f"{argv[0]}: {e.strerror}")
+            exe = "bwrap" if self.sandboxed else self.command(prompt)[0]
+            return AgentRun(False, f"{exe}: {e.strerror}")
         transcript.write_text(r.stdout)
         if r.returncode != 0:
             tail = last_line(r.stderr, r.stdout)[:200]

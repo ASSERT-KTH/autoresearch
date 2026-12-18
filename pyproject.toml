@@ -10,7 +10,7 @@ readme = "README.md"
 license = "MIT"
 authors = [{ name = "Martin Monperrus" }]
 requires-python = ">=3.13"
-dependencies = ["osaudit>=0.8.2", "jsonschema>=4", "curl_cffi>=0.7", "pypdf>=4"]
+dependencies = ["osaudit>=0.8.2", "jsonschema>=4", "curl_cffi>=0.7", "pypdf>=4", "keyring>=25"]
 keywords = ["autoresearch", "open science", "pre-registration", "coding agents", "osaudit"]
 
 [project.optional-dependencies]
