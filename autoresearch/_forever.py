@@ -17,7 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import _git, _ledger, _study, _vet
+from . import _git, _ledger, _phenomena, _study, _vet
 from ._config import load
 from ._report import report
 
@@ -70,6 +70,9 @@ def forever(root: Path, rounds: int | None = None, agent: str | None = None,
         verdicts.append(v)
         say(f"round {v.round}: {v.decision}, diff_mean {v.comparison['diff_mean']:.6g}, "
             f"p {v.comparison['p_value']:.4g} ({v.prereg})")
+        if v.decision == "GO" and "discovery" in load(root).raw:
+            for line_ in _phenomena.discover(root, v.round).lines():
+                say(line_)
         code, out = report(root)
         if code != 0:
             raise _study.Refused(f"osaudit does not pass the report:\n{out}")

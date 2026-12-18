@@ -6,6 +6,12 @@ law and contradiction run, so `osaudit run` records it.
     python experiments/ar_claim.py law-fit CLAIM
     python experiments/ar_claim.py law-test CLAIM FIT_RESULTS
     python experiments/ar_claim.py contradiction CLAIM --alpha A
+    python experiments/ar_claim.py prediction CLAIM --alpha A
+    python experiments/ar_claim.py law-recheck CLAIM        (fit and test in one run)
+
+Options of every command: --param NAME=VALUE (overrides the claim's `params`, substituted as
+{NAME} in its command), --seed-offset N (added to every seed: a recheck measures on seeds that
+the claim's own test does not).
 
 law-fit runs the claim's command at its fit points only, fits the registered form and each
 alternative by least squares (linear in their basis functions, on the identity or log scale),
@@ -20,14 +26,22 @@ alpha/2: `supports` if the attacked effect has the paper's sign; `contradicts` i
 control reproduces the paper's sign, the design has the registered power at the paper's effect
 d0, and the attacked effect is within +-margin of zero (TOST) or has the opposite sign;
 `inconclusive` otherwise.
+
+prediction runs the command for the predictor and each baseline on the same held-out items,
+drawn from seeds that `secrets` gives at run time (after the predictor was committed and the
+test registered), and compares accuracies with an exact one-sided sign-flip test per baseline,
+paired by seed. `predicts` if it beats every baseline at alpha (an intersection-union test:
+no correction), `no better` otherwise.
 """
 
 from __future__ import annotations
 
 import ast
+import itertools
 import json
 import math
 import operator
+import secrets
 import subprocess
 import sys
 import tomllib
@@ -182,11 +196,25 @@ def predict(f: dict[str, Any], x: float, level: float | None = None) -> dict[str
     return out
 
 
+def sign_flip_p(diffs: list[float]) -> float:
+    """One-sided exact p: share of sign assignments whose mean is >= the observed mean."""
+    observed, total, hits = sum(diffs), 0, 0
+    for signs in itertools.product((1, -1), repeat=len(diffs)):
+        total += 1
+        hits += sum(s * d for s, d in zip(signs, diffs, strict=True)) >= observed - 1e-12
+    return hits / total
+
+
 # ---- runs ----
+
+PARAMS: dict[str, str] = {}   # --param, over the claim's `params`
+OFFSET = 0                    # --seed-offset
 
 
 def measure(cmd: list[str], subst: dict[str, str], metric: str) -> float:
-    argv = [a.format_map(_Keep(subst)) for a in cmd]
+    if "seed" in subst:
+        subst = {**subst, "seed": str(int(subst["seed"]) + OFFSET)}
+    argv = [a.format_map(_Keep({**PARAMS, **subst})) for a in cmd]
     r = subprocess.run(argv, stdout=subprocess.PIPE, text=True, check=False)
     if r.returncode != 0:
         sys.exit(f"ar_claim: {' '.join(argv)} exited {r.returncode}")
@@ -295,19 +323,61 @@ def contradiction(claim: dict[str, Any], alpha: float) -> dict[str, Any]:
             "verdict": verdict}
 
 
+def prediction(claim: dict[str, Any], alpha: float) -> dict[str, Any]:
+    pr = claim["prediction"]
+    seeds = [secrets.randbits(31) for _ in range(int(pr["seeds"]))]
+
+    def accuracy(predictor: str) -> list[float]:
+        return [measure(pr["command"], {"predictor": predictor, "seed": str(s)}, pr["metric"])
+                for s in seeds]
+
+    mine = accuracy(pr["predictor"])
+    rows = []
+    for b in pr["baselines"]:
+        theirs = accuracy(b)
+        diffs = [x - y for x, y in zip(mine, theirs, strict=True)]
+        rows.append({"baseline": b, "values": theirs, "mean": sum(theirs) / len(theirs),
+                     "diff_mean": sum(diffs) / len(diffs), "p": sign_flip_p(diffs)})
+    p = max(r["p"] for r in rows)
+    return {"claim": claim["id"], "alpha": alpha, "seeds": [s + OFFSET for s in seeds],
+            "predictor": {"name": pr["predictor"], "values": mine, "mean": sum(mine) / len(mine)},
+            "baselines": rows, "p_value": p, "verdict": "predicts" if p < alpha else "no better"}
+
+
+def law_recheck(claim: dict[str, Any]) -> dict[str, Any]:
+    fitted = law_fit(claim)
+    out = law_test(claim, fitted)
+    out["intervals"] = fitted["intervals"]
+    return out
+
+
 def main() -> None:
+    global OFFSET
     args = sys.argv[1:]
-    if len(args) < 2 or args[0] not in ("law-fit", "law-test", "contradiction"):
+    commands = ("law-fit", "law-test", "law-recheck", "contradiction", "prediction")
+    if len(args) < 2 or args[0] not in commands:
         sys.exit(__doc__)
+    for i, a in enumerate(args):
+        if a == "--param":
+            k, _, v = args[i + 1].partition("=")
+            PARAMS[k] = v
+        elif a == "--seed-offset":
+            OFFSET = int(args[i + 1])
     with open(args[1], "rb") as f:
         claim = tomllib.load(f)
+    PARAMS.update({k: str(v) for k, v in claim.get("params", {}).items() if k not in PARAMS})
+    alpha = float(args[args.index("--alpha") + 1]) if "--alpha" in args else 0.0
     if args[0] == "law-fit":
         out = law_fit(claim)
     elif args[0] == "law-test":
         with open(args[2]) as f:
             out = law_test(claim, json.load(f))
+    elif args[0] == "law-recheck":
+        out = law_recheck(claim)
+    elif args[0] == "contradiction":
+        out = contradiction(claim, alpha)
     else:
-        out = contradiction(claim, float(args[args.index("--alpha") + 1]))
+        out = prediction(claim, alpha)
     print(json.dumps(out))
 
 

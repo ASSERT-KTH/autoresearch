@@ -34,6 +34,8 @@ def build(cfg: Config, n: int, lines: list[dict[str, Any]], idea: dict[str, Any]
 def prompt(payload: dict[str, Any]) -> str:
     if payload.get("task") == "novelty":
         return novelty_prompt(payload)
+    if payload.get("task") == "phenomenon":
+        return phenomenon_prompt(payload)
     o = payload["objective"]
     header = (
         f"Automated research loop, attempt {payload['attempt']}. "
@@ -41,6 +43,21 @@ def prompt(payload: dict[str, Any]) -> str:
         f"`{o['metric']}` ({o['direction']}) beats {payload['best']:.6g} by more than "
         f"{payload['keep_threshold']:.3g} when `measure.command` runs on `measure.data`. "
         "Do not commit. End with one JSON object matching `reply_schema`. Payload:\n"
+    )
+    return header + json.dumps(payload, indent=1)
+
+
+def phenomenon_prompt(payload: dict[str, Any]) -> str:
+    header = (
+        "A search round confirmed an effect on held-out data (`confirmed`, objective in "
+        "`objective`): its best arm beats its baseline, and `diff` is the change between them. "
+        "State in `statement` the family of changes and the effect, in one sentence: what was "
+        "confirmed, no mechanism. Then propose at most `max_children` child ideas that would "
+        "turn it into knowledge: an explanation (why it happens), a law (how it scales), a "
+        "contradiction (a published claim it bears on), a test of generality. Each has the "
+        "`claim` it would make if it held, in one sentence: every claim is checked against the "
+        "literature before it is tried. Edit no file. End with one JSON object matching "
+        "`reply_schema`. Payload:\n"
     )
     return header + json.dumps(payload, indent=1)
 

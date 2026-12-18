@@ -9,7 +9,12 @@
     ar loop          steps until budget.iterations, or budget.plateau attempts without a keep
     ar confirm       pre-register and run the round's best vs its baseline on held-out data
     ar claim ID      test a registered claim (claims/ID.toml): a law over held-out points,
-                     or a contradiction of a paper, with a positive control and power
+                     a contradiction of a paper, with a positive control and power, or a
+                     predictor against baselines on items drawn after the registration
+    ar recheck       rerun every judged claim with --param NAME=VALUE (e.g. another model);
+                     a claim whose verdict flips is registered anew
+    ar discover [K]  a GO round becomes a phenomenon; its child ideas are vetted, and the
+                     surviving ones exported to [discovery] export
     ar report        results/search.json, ar/experiment.toml, REPORT.md; then osaudit
     ar next          the next round: fresh held-out data, a new baseline
     ar forever       vet, loop, confirm, report, push, next: until the question is exhausted
@@ -34,7 +39,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
-from . import __version__, _claims, _doctor, _forever, _report, _service, _study, _vet
+from . import __version__, _claims, _doctor, _forever, _phenomena, _report, _service, _study, _vet
 from ._config import ConfigError
 from ._git import GitError
 
@@ -67,6 +72,12 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("confirm", help="pre-register and run the round's confirmation")
     cl = sub.add_parser("claim", help="test a registered claim (claims/ID.toml)")
     cl.add_argument("id")
+    rc = sub.add_parser("recheck", help="rerun every judged claim with other parameters")
+    rc.add_argument("--param", action="append", default=[], metavar="NAME=VALUE",
+                    required=True)
+    rc.add_argument("--label", help="names the results and new claims (default: the params)")
+    dc = sub.add_parser("discover", help="a GO round becomes a phenomenon with vetted ideas")
+    dc.add_argument("round", nargs="?", type=int)
     sub.add_parser("report", help="write the report, then audit the study")
     sub.add_parser("next", help="start the next round")
     svc = sub.add_parser("service", help="`ar forever` as a systemd user service")
@@ -156,6 +167,18 @@ def _dispatch(a: argparse.Namespace, root: Path) -> int:
     if a.cmd == "claim":
         cv = _claims.run(root, a.id)
         print(json.dumps(asdict(cv)) if a.json else cv.line())
+        return 0
+    if a.cmd == "recheck":
+        params = dict(x.partition("=")[::2] for x in a.param)
+        rs = _claims.recheck(root, params, a.label)
+        if a.json:
+            print(json.dumps([asdict(r) for r in rs]))
+        for r in [] if a.json else rs:
+            print(r.line())
+        return 0
+    if a.cmd == "discover":
+        d = _phenomena.discover(root, a.round)
+        print(json.dumps(asdict(d)) if a.json else "\n".join(d.lines()))
         return 0
     if a.cmd == "next":
         line = _study.next_round(root)

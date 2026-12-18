@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/claim-v1.json",
-  "title": "A claim registered before its test: a law over points, or a contradiction of a published claim",
-  "description": "One file per claim (claims/<id>.toml), committed before the claim is tested and never edited after: its registration. A law names a functional form fitted on some points and judged on held-out points, which no run measured before the registration. A contradiction names a published claim (with a verbatim quote of its full text), the paper's setting as a positive control, the attacked setting, the paper's effect size, an equivalence margin and a power target. The verdict is written by the test (experiment-v1, the results file), not here.",
+  "title": "A claim registered before its test: a law over points, a contradiction of a published claim, a prediction against baselines, or a phenomenon a search confirmed",
+  "description": "One file per claim (claims/<id>.toml), committed before the claim is tested and never edited after: its registration. A law names a functional form fitted on some points and judged on held-out points, which no run measured before the registration. A contradiction names a published claim (with a verbatim quote of its full text), the paper's setting as a positive control, the attacked setting, the paper's effect size, an equivalence margin and a power target. A prediction names a committed predictor and baselines, judged on held-out items drawn after the registration. A phenomenon records an effect a search round confirmed (its pre-registration and results) and the ideas it opens; it is judged by its round, not by a test of its own. The verdict is written by the test (experiment-v1, the results file), not here.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -23,7 +23,9 @@
     "kind": {
       "enum": [
         "law",
-        "contradiction"
+        "contradiction",
+        "prediction",
+        "phenomenon"
       ]
     },
     "statement": {
@@ -273,6 +275,99 @@
           "description": "Measurements per setting."
         }
       }
+    },
+    "params": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number"
+        ]
+      },
+      "description": "Values substituted as {NAME} in the claim's command (e.g. model = \"Qwen2.5-Coder-7B\"): `ar recheck --param` reruns the claim with others."
+    },
+    "prediction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command",
+        "metric",
+        "predictor",
+        "baselines",
+        "seeds"
+      ],
+      "properties": {
+        "command": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "description": "Scores one predictor on the items a seed draws, labelled by execution, printing a JSON object with `metric`; {predictor} and {seed} are substituted."
+        },
+        "metric": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The predictor's accuracy (higher is better)."
+        },
+        "predictor": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The committed predictor (a path in the study), e.g. which wrong answer a model gives and where the right one is lost."
+        },
+        "baselines": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Committed baseline predictors (e.g. the majority wrong answer): the predictor must beat each."
+        },
+        "seeds": {
+          "type": "integer",
+          "minimum": 5,
+          "description": "Held-out item sets, each from a seed drawn at run time."
+        }
+      }
+    },
+    "phenomenon": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "round",
+        "prereg",
+        "results",
+        "effect",
+        "children"
+      ],
+      "properties": {
+        "round": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "prereg": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The round's pre-registration."
+        },
+        "results": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The round's confirmation results."
+        },
+        "effect": {
+          "type": "object",
+          "description": "The confirmed comparison (diff_mean, p_value, n), copied from the results."
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Ideas opened by the phenomenon (ideas/<id>.toml): explanations, laws, contradictions, each checked for novelty before it is tried."
+        }
+      }
     }
   },
   "allOf": [
@@ -301,6 +396,34 @@
       "then": {
         "required": [
           "contradiction"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "prediction"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "prediction"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "phenomenon"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "phenomenon"
         ]
       }
     }

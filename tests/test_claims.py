@@ -77,7 +77,7 @@ def study(make_study: Make, monkeypatch: pytest.MonkeyPatch) -> Any:
         for c in claims:
             (root / "claims" / f"{c['id']}.toml").write_text(dumps(c))
         git(root, "add", "-A")
-        git(root, "commit", "-qm", "claims registered")
+        git(root, "commit", "-qm", "claims registered", "--allow-empty")
         return root
     return make
 

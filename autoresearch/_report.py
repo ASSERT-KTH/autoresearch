@@ -14,6 +14,7 @@ import math
 import re
 import shlex
 import subprocess
+import tomllib
 from datetime import date
 from fnmatch import fnmatch
 from pathlib import Path
@@ -98,7 +99,35 @@ def _claim_depends(cfg: Config, root: Path, rel: str, ident: str,
     commit = r["provenance"]["commit"]
     frozen = [p for p in _git.ls_files(root, commit) if any(fnmatch(p, g) for g in cfg.frozen)
               and not fnmatch(p, cfg.holdout_glob) and p != cfg.explore]
-    return {"file": rel, "instruments": [_claims.INSTRUMENT, _claims.path(ident), *frozen]}
+    code = _claims.code_of(tomllib.loads((root / _claims.path(ident)).read_text()))
+    return {"file": rel, "instruments": [_claims.INSTRUMENT, _claims.path(ident), *code,
+                                         *frozen]}
+
+
+def _prediction_text(claim: dict[str, Any], r: dict[str, Any]) -> str:
+    rows = "; ".join(f"`{b['baseline']}` {fmt(b['mean'])} (p = {fmt(b['p'])})"
+                     for b in r["baselines"])
+    return (f"\n## Claim {claim['id']} (confirmatory)\n\n"
+            f"Prediction, registered in `{r['provenance']['study']}` before its held-out items "
+            f"were drawn: `{claim['statement']}` Accuracy of `{r['predictor']['name']}` "
+            f"{fmt(r['predictor']['mean'])}; baselines: {rows}. Verdict: {r['verdict']}.\n")
+
+
+def _phenomena_text(root: Path) -> str:
+    out = ""
+    for p in sorted((root / _claims.DIR).glob("phenomenon-r*.toml")):
+        c = tomllib.loads(p.read_text())
+        kids = ", ".join(f"`ideas/{i}.toml`" for i in c["phenomenon"]["children"]) or "none"
+        out += (f"\n## Phenomenon {c['id']} (exploratory)\n\n"
+                f"The effect confirmed in `{c['phenomenon']['results']}`, as the reader names "
+                f"it: `{c['statement']}` It explains nothing by itself; its child ideas, each "
+                f"checked for novelty before it is tried: {kids}.\n")
+    return out
+
+
+def _rechecks(root: Path) -> list[tuple[str, dict[str, Any]]]:
+    return [(f"results/{p.name}", json.loads(p.read_text()))
+            for p in sorted((root / "results").glob("recheck-*.json"))]
 
 
 def _law_text(claim: dict[str, Any], r: dict[str, Any]) -> str:
@@ -188,10 +217,12 @@ def report(root: Path) -> tuple[int, str]:
     for claim, res in claims:
         ident, rel = claim["id"], _claims.results(claim["id"])
         kind, verdict = claim["kind"], res["verdict"]
-        body += _law_text(claim, res) if kind == "law" else _contradiction_text(claim, res)
+        text = {"law": _law_text, "contradiction": _contradiction_text,
+                "prediction": _prediction_text}[kind]
+        body += text(claim, res)
         runs.append({"name": f"claim-{ident}", "host": "local",
                      "command": shlex.join(res["provenance"]["command"]),
-                     "code": [_claims.INSTRUMENT], "results": [rel]})
+                     "code": [_claims.INSTRUMENT, *_claims.code_of(claim)], "results": [rel]})
         evidence.append({
             "claim": claim["statement"],
             "strength": {name: "strong" if verdict in _claims.GO[kind] else "none"},
@@ -205,6 +236,15 @@ def report(root: Path) -> tuple[int, str]:
         if (root / fit_rel).exists():
             fr = json.loads((root / fit_rel).read_text())
             depends.append(_claim_depends(cfg, root, fit_rel, ident, fr))
+    rechecks = _rechecks(root)
+    if rechecks:
+        body += ("\n## Rechecks (exploratory)\n\nEach judged claim's test rerun with other "
+                 "parameters, on seeds of its own: "
+                 + "; ".join(f"`{x['claim']}` under `{shlex.join(x['provenance']['command'][3:])}`"
+                             f": {x['verdict']}" for _, x in rechecks) + ".\n")
+    for rel, rr in rechecks:
+        depends.append(_claim_depends(cfg, root, rel, rr["claim"], rr))
+    body += _phenomena_text(root)
     preregs = [c["provenance"]["study"] for _, _, c in confirmations] + [
         res["provenance"]["study"] for _, res in claims]
     if preregs:
