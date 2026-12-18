@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import shutil
 import subprocess
 import tempfile
@@ -83,17 +84,7 @@ def check(root: Path) -> list[Finding]:
                                "idea folder"))
     if cfg.rounds and cfg.holdout_command:
         out += _holdout_probe(cfg.holdout_command, root)
-    agent = cfg.agent
-    if agent["backend"] == "claude-code":
-        binary = str(agent.get("binary", "claude"))
-        if not (shutil.which(binary, path=agent_env()["PATH"]) or Path(binary).is_file()):
-            out.append(Finding("doctor/agent", f"{binary} not found",
-                               "install Claude Code, or set agent.binary"))
-        elif agent.get("sandbox", True) and bwrap:
-            out.append(Finding("doctor/sandbox", f"{bwrap}: the agent cannot be sandboxed",
-                               f"{BWRAP_FIX}, or set agent.sandbox = false"))
-        else:
-            out += _agent_probe(binary) or _agent_turn(cfg, root)
+    out += _agent(cfg, root, "agent")
     if cfg.novelty is not None:
         out += _novelty(cfg, root)
     out += _osaudit()
@@ -110,15 +101,8 @@ def _novelty(cfg: Config, root: Path) -> list[Finding]:
     except _lit.LitError as e:
         out.append(Finding("doctor/fetch", f"ar cannot fetch a paper: {e}",
                            "allow ar network access to arxiv.org"))
-    reader = cfg.reader()
-    if reader.agent["backend"] == "claude-code":
-        binary = str(reader.agent.get("binary", "claude"))
-        if reader.agent.get("sandbox", True) and (bwrap := bwrap_problem()):
-            found = [Finding("", f"{bwrap}: the reader cannot be sandboxed",
-                             f"{BWRAP_FIX}, or set novelty.reader.sandbox = false")]
-        else:
-            found = _agent_probe(binary) or _agent_turn(reader, root)
-        out += [Finding("doctor/reader", f.message, f.fix) for f in found]
+    found = _agent(cfg.reader(), root, "novelty.reader")
+    out += [Finding("doctor/reader", f.message, f.fix) for f in found]
     for p in sorted((root / "ideas").glob("*.toml")):
         if p.name == "queue.toml":
             continue
@@ -192,6 +176,32 @@ def _holdout_probe(command: list[str], root: Path) -> list[Finding]:
     return []
 
 
+def _agent(cfg: Config, root: Path, key: str) -> list[Finding]:
+    """The agent of `cfg` (`key`: agent or novelty.reader) is found, can be sandboxed, starts
+    and makes one turn; [] for backends that run no program (scripted)."""
+    agent = cfg.agent
+    if agent["backend"] == "claude-code":
+        exe = str(agent.get("binary", "claude"))
+        missing = f"install Claude Code, or set {key}.binary"
+    elif agent["backend"] == "command":
+        args = agent.get("args") or []
+        if not args:
+            return [Finding("doctor/agent", "the command backend has no argv",
+                            f'{key}.args = ["EXECUTABLE", ARGS...]')]
+        exe = os.path.expanduser(str(args[0]))
+        missing = f"install it, or fix {key}.args[0]"
+    else:
+        return []
+    if not (shutil.which(exe, path=agent_env()["PATH"]) or Path(exe).is_file()):
+        return [Finding("doctor/agent", f"{exe} not found", missing)]
+    if agent.get("sandbox", True) and (bwrap := bwrap_problem()):
+        return [Finding("doctor/sandbox", f"{bwrap}: the {key} cannot be sandboxed",
+                        f"{BWRAP_FIX}, or set {key}.sandbox = false")]
+    if agent["backend"] == "claude-code" and (found := _agent_probe(exe)):
+        return found
+    return _agent_turn(cfg, root)
+
+
 def _agent_probe(binary: str) -> list[Finding]:
     """`claude --version` in the environment the agent gets: a wrapper that cannot start
     fails here, not on every attempt."""
@@ -210,17 +220,21 @@ def _agent_probe(binary: str) -> list[Finding]:
 def _agent_turn(cfg: Config, root: Path) -> list[Finding]:
     """One real turn of the agent, sandboxed in a workspace as an attempt is (one small call
     to its API): what the sandbox forbids the agent, such as a write outside it, shows here."""
+    from ._agents import backend
     from ._agents._claude_code import ClaudeCode
 
+    be = backend(cfg)
+    assert isinstance(be, ClaudeCode)  # claude-code, or command (a subclass)
     with tempfile.TemporaryDirectory(prefix="ar-doctor-") as tmp:
         space = Path(tmp) / "agent"
         _workspace.make(root, space, cfg.holdout_glob)
-        why = ClaudeCode(cfg).probe(space)
+        why = be.probe(space)
     if why is None:
         return []
-    return [Finding("doctor/agent-turn", f"the agent cannot run in its sandbox: {why}",
-                    "add the directory it writes to agent.writable, or set agent.binary to "
-                    "the Claude Code executable itself")]
+    fix = "add the directories it writes to agent.writable"
+    if be.name == "claude-code":
+        fix += ", or set agent.binary to the Claude Code executable itself"
+    return [Finding("doctor/agent-turn", f"the agent cannot run in its sandbox: {why}", fix)]
 
 
 def _osaudit() -> list[Finding]:

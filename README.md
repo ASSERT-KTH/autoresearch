@@ -77,7 +77,7 @@ confirm = "data/holdout-{round}.jsonl"     # round k's held-out data, never read
 holdout_command = ["python3", "make_data.py", "--holdout", "{round}", "--out", "{path}"]
 
 [agent]
-backend = "claude-code"     # or "scripted"; binary, args (e.g. ["--model", "..."]), timeout_seconds,
+backend = "claude-code"     # or "command" (any agent CLI, see Coding agents), "scripted"; binary, args (e.g. ["--model", "..."]), timeout_seconds,
                             # sandbox, writable (directories its own tooling writes)
 
 [guard]                     # optional: must exit 0 in an attempt's worktree
@@ -209,6 +209,14 @@ export = "../latent-programs/latent-space/ideas"   # optional
 A backend implements `run(worktree, payload, timeout) -> AgentRun` and registers a name (`autoresearch/_agents/`).
 
 - `claude-code`: `claude -p PROMPT --output-format json --dangerously-skip-permissions`, in the agent's workspace: a fresh git repository with the attempt's files, without any held-out file and without the study's history (which holds them). `ar` copies its edits back into a worktree of the study, then commits and judges them. Under bubblewrap (`agent.sandbox`, default true), the filesystem is read-only except the workspace and the agent's state directories (`~/.claude`, `~/.cache`, ...). `/tmp` is empty. Every round's held-out data is an empty file, and the study's `.git` an empty directory. No Python bytecode is written: a stale `.pyc` once made a live agent read three edits as one score. The agent can edit nothing but its workspace, and cannot read the held-out data. The agent runs outside `ar`'s virtualenv (PATH without it). The network stays up, for the API. Transcripts go to `$XDG_STATE_HOME/autoresearch/<study>/`.
+- `command`: any agent CLI, given as its whole argv in `agent.args` (`~` expanded). The prompt goes on its standard input; its reply is its standard output, whose last JSON object is parsed (the CLI must print the reply itself, not a JSON envelope around it). Workspace, timeout, transcript (`<attempt>.txt`, its stdout) and sandbox are those of `claude-code`; the sandbox also binds the session bus (`$XDG_RUNTIME_DIR/bus`, and sets `DBUS_SESSION_BUS_ADDRESS`), for CLIs that read their API keys from the keyring, and `agent.writable` names what else the CLI writes. Example, a non-interactive agent on top of a tiered model router:
+
+      [agent]
+      backend = "command"
+      args = ["~/bin/agent.py", "--tier", "hard"]   # prompt on stdin, final reply on stdout
+      timeout_seconds = 1800
+
+  `ar doctor` checks that `args[0]` exists and makes one real turn in the sandbox: a write it forbids (a log directory outside `~/.cache`, `~/.config`, `~/.local/state`, `~/.local/share`) shows there, and goes into `agent.writable`.
 - `scripted`: replays a JSON list of edits (`agent.args = ["script.json"]`), for tests and dry runs.
 
 ## Limits

@@ -175,7 +175,7 @@
         "backend": {
           "type": "string",
           "minLength": 1,
-          "description": "A coding-agent backend of `ar` (claude-code, scripted)."
+          "description": "A coding-agent backend of `ar`: claude-code, command (any agent CLI, its argv in args, the prompt on its stdin, its reply the last JSON object of its stdout), scripted."
         },
         "binary": {
           "type": "string",
@@ -187,7 +187,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Passed through to the backend's command line."
+          "description": "Passed through to the backend's command line; for the command backend, the whole argv (~ expanded), e.g. [\"~/bin/agent.py\", \"--tier\", \"hard\"]."
         },
         "timeout_seconds": {
           "type": "integer",
@@ -197,7 +197,7 @@
         "sandbox": {
           "type": "boolean",
           "default": true,
-          "description": "Run the agent under bubblewrap, writes confined to its worktree."
+          "description": "Run the agent under bubblewrap, writes confined to its worktree (the command backend also gets the session bus, for the keyring)."
         },
         "writable": {
           "type": "array",
@@ -305,7 +305,7 @@
             "backend": {
               "type": "string",
               "minLength": 1,
-              "description": "A coding-agent backend of `ar` (claude-code, scripted)."
+              "description": "A coding-agent backend of `ar`: claude-code, command (any agent CLI, its argv in args, the prompt on its stdin, its reply the last JSON object of its stdout), scripted."
             },
             "binary": {
               "type": "string",
@@ -317,7 +317,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "Passed through to the backend's command line."
+              "description": "Passed through to the backend's command line; for the command backend, the whole argv (~ expanded), e.g. [\"~/bin/agent.py\", \"--tier\", \"hard\"]."
             },
             "timeout_seconds": {
               "type": "integer",
@@ -327,7 +327,7 @@
             "sandbox": {
               "type": "boolean",
               "default": true,
-              "description": "Run the agent under bubblewrap, writes confined to its worktree."
+              "description": "Run the agent under bubblewrap, writes confined to its worktree (the command backend also gets the session bus, for the keyring)."
             },
             "writable": {
               "type": "array",
