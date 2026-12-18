@@ -63,8 +63,32 @@ def bwrap_problem() -> str | None:
     return None
 
 
-BWRAP_FIX = ("install bubblewrap and let it create user namespaces (Ubuntu 23.10 and later: an "
-             "AppArmor profile granting `userns` to /usr/bin/bwrap)")
+USERNS_SYSCTL = Path("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+APPARMOR = Path("/etc/apparmor.d")
+
+
+def bwrap_fix(sysctl: Path = USERNS_SYSCTL, apparmor: Path = APPARMOR) -> str:
+    """The narrowest fix for `bwrap_problem`: where AppArmor forbids unprivileged user
+    namespaces (Ubuntu 23.10 and later), a profile that lets bwrap alone create them."""
+    exe = shutil.which("bwrap")
+    if exe is None:
+        return "install bubblewrap (it creates user namespaces: userns)"
+    try:
+        restricted = sysctl.read_text().strip() == "1"
+    except OSError:
+        restricted = False
+    if not restricted:
+        return "let bwrap create user namespaces (userns)"
+    distro = apparmor / "bwrap-userns-restrict"  # Ubuntu 24.10 and later ship it
+    if distro.is_file():
+        return (f"AppArmor forbids unprivileged user namespaces (userns): load the distribution's "
+                f"profile for bwrap: sudo apparmor_parser -r {distro}")
+    profile = Path(__file__).parent.parent / "templates" / "apparmor-bwrap"
+    where = "" if exe == "/usr/bin/bwrap" else f" (edit its path /usr/bin/bwrap to {exe})"
+    return (f"AppArmor forbids unprivileged user namespaces (userns): let bwrap alone create them"
+            f"{where}: sudo install -m644 {profile} {apparmor / 'bwrap'} && sudo apparmor_parser "
+            f"-r {apparmor / 'bwrap'}; sysctl kernel.apparmor_restrict_unprivileged_userns=0 "
+            "would lift the restriction for every program")
 
 
 def transcripts_dir(study: Path) -> Path:

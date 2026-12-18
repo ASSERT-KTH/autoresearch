@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import _git, _lit, _run, _study, _vet, _workspace
-from ._agents._claude_code import BWRAP_FIX, agent_env, bwrap_problem
+from ._agents._claude_code import agent_env, bwrap_fix, bwrap_problem
 from ._config import Config, ConfigError, load
 
 OSAUDIT_MIN = (0, 8, 2)
@@ -63,7 +63,7 @@ def check(root: Path) -> list[Finding]:
     bwrap = bwrap_problem()
     if cfg.run_sandbox and bwrap:
         out.append(Finding("doctor/sandbox", f"{bwrap}: runs cannot be sandboxed",
-                           f"{BWRAP_FIX}, or set run.sandbox = false"))
+                           f"{bwrap_fix()}, or set run.sandbox = false"))
     if (root / _run.COMPARE).exists() and cfg.run_sandbox and not _run.confines(root):
         out.append(Finding("doctor/instrument", f"{_run.COMPARE} predates run.sandbox_share: "
                            "runs keep the network and the session bus whatever it says",
@@ -230,7 +230,7 @@ def _agent(cfg: Config, root: Path, key: str) -> list[Finding]:
         return [Finding("doctor/agent", f"{exe} not found", missing)]
     if agent.get("sandbox", True) and (bwrap := bwrap_problem()):
         return [Finding("doctor/sandbox", f"{bwrap}: the {key} cannot be sandboxed",
-                        f"{BWRAP_FIX}, or set {key}.sandbox = false")]
+                        f"{bwrap_fix()}, or set {key}.sandbox = false")]
     if agent["backend"] == "claude-code" and (found := _agent_probe(exe)):
         return found
     return _agent_turn(cfg, root)

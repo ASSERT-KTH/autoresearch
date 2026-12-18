@@ -17,7 +17,7 @@ When asked to "set up autoresearch", run these steps in the repository you were 
 
        uv tool install git+https://github.com/ASSERT-KTH/autoresearch
        ar --version && git --version && bwrap --version && claude --version
-       bwrap --ro-bind / / true    # fails where user namespaces are forbidden (Ubuntu 23.10+ AppArmor)
+       bwrap --ro-bind / / true    # fails where user namespaces are forbidden: see Sandbox on Ubuntu below
 
 2. Write `autoresearch.toml` at the root of the study: the repository's root, or one of its directories (see [A study inside a repository](#a-study-inside-a-repository)). The schema is [autoresearch-v1](autoresearch/schemas/autoresearch-v1.json); the annotated example is below. Choose:
    - `objective.metric`: a number that the repository's evaluation prints as a JSON key;
@@ -45,6 +45,15 @@ When asked to "set up autoresearch", run these steps in the repository you were 
 5. Tell the user the unit name, that `REPORT.md` and `ar/ledger.toml` grow with every round, and that `ar service uninstall` stops it.
    If the repository has a remote `origin`, every round is pushed to it, and with `git.merge_into` merged into that branch (see [A study inside a repository](#a-study-inside-a-repository)).
 
+
+## Sandbox on Ubuntu
+
+Ubuntu 23.10 and later forbid unprivileged user namespaces through AppArmor (`kernel.apparmor_restrict_unprivileged_userns = 1`): bwrap is installed but fails at start (`setting up uid map: Permission denied`), and every sandboxed run and agent with it. `ar doctor` says so (`doctor/sandbox`) and prints the narrowest fix for the host:
+
+- where the distribution ships a profile for bwrap (`/etc/apparmor.d/bwrap-userns-restrict`, Ubuntu 24.10 and later), load it: `sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict`;
+- otherwise (Ubuntu 24.04), install the profile `ar` ships, which lets `/usr/bin/bwrap` alone create user namespaces, as Ubuntu's own `/etc/apparmor.d/flatpak` does: `sudo install -m644 <ar>/templates/apparmor-bwrap /etc/apparmor.d/bwrap && sudo apparmor_parser -r /etc/apparmor.d/bwrap` (`ar doctor` prints the path).
+
+Setting the sysctl to 0 works too, and is weaker: it lifts the restriction for every program.
 ## The study
 
 ```toml
