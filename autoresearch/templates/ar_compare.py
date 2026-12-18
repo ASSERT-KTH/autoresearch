@@ -14,7 +14,8 @@ holds a file matching GLOB but D itself: the held-out data of other rounds. With
 each run is under bubblewrap: the filesystem read-only but the copy (and ~/.cache), /tmp
 empty, the working tree and the repository it belongs to out of sight, its own process
 namespace (no parent's directory to reach through /proc). With --confine as well, a run has
-no network and none of the session's sockets ($XDG_RUNTIME_DIR: the D-Bus session bus, agents)
+no network and none of the user's session (/run and $XDG_RUNTIME_DIR: the D-Bus session bus,
+docker, the ssh and gpg agents; ~/.ssh, ~/.gnupg; every socket an environment variable names)
 but what --share names: `net`, the network; `dbus`, the session bus (the keyring), for a frozen
 wrapper that runs the evaluation on a remote machine and waits for it. Two arms that are both
 snapshots make a result that holds whatever the working tree becomes.
@@ -32,6 +33,7 @@ import json
 import math
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -107,7 +109,9 @@ def overlay(root: Path, arm: Path | None, into: Path, hide: list[str], keep: str
 
 def jail(root: Path, confine: bool = False, share: tuple[str, ...] = ()) -> list[str]:
     """bubblewrap arguments hiding the working tree, its repository and everything in /tmp;
-    confined, also the network and the session's sockets, but those shared."""
+    confined, also the network and the user's session, but what is shared. A socket on a
+    read-only mount still accepts connections: the session bus reaches systemd, which starts
+    a process outside the jail."""
     if not shutil.which("bwrap"):
         sys.exit("ar_compare: --isolate needs bwrap (bubblewrap)")
     argv = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs",
@@ -131,9 +135,27 @@ def jail(root: Path, confine: bool = False, share: tuple[str, ...] = ()) -> list
         runtime = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
         bus = runtime / "bus"
         address = os.environ.get("DBUS_SESSION_BUS_ADDRESS", f"unix:path={bus}")
-        argv += ["--unsetenv", "DBUS_SESSION_BUS_ADDRESS"]
-        if runtime.is_dir():
-            argv += ["--tmpfs", str(runtime)]
+        argv += ["--unsetenv", "DBUS_SESSION_BUS_ADDRESS", "--tmpfs", "/run"]
+        resolv = Path("/etc/resolv.conf").resolve()  # systemd-resolved keeps it in /run
+        if "net" in share and resolv.is_relative_to("/run") and resolv.exists():
+            argv += ["--ro-bind", str(resolv.parent), str(resolv.parent)]
+        gone = [Path("/run"), Path("/tmp")]
+        for d in (runtime, Path.home() / ".ssh", Path.home() / ".gnupg"):
+            if d.is_dir() and not d.is_relative_to("/run"):
+                argv += ["--tmpfs", str(d)]
+                gone.append(d.resolve())
+        for value in sorted(set(os.environ.values())):
+            sock = Path(value.removeprefix("unix:path=").removeprefix("unix://").split(",")[0])
+            if not sock.is_absolute():
+                continue
+            try:
+                sock = sock.resolve(strict=True)
+                if not stat.S_ISSOCK(sock.stat().st_mode):
+                    continue
+            except (OSError, ValueError, RuntimeError):
+                continue
+            if not any(sock.is_relative_to(g) for g in gone):
+                argv += ["--ro-bind", "/dev/null", str(sock)]
         if "dbus" in share and bus.exists():
             argv += ["--bind", str(bus), str(bus), "--setenv", "DBUS_SESSION_BUS_ADDRESS",
                      address]

@@ -144,3 +144,46 @@ def test_shared_walls_still_hide_heldout_data(make_study: Make, tmp_path: Path) 
     _study.loop(root, iterations=1)
     x = _ledger.read(root)[-1]
     assert x["decision"] == "discard", x  # the network and the bus show it no held-out file
+
+
+# Scores 1 if it reaches the socket $AR_TEST_SOCK names, + 2 if /run holds the users' runtimes.
+SESSION = r'''import json, os, socket
+score = 0
+try:
+    socket.socket(socket.AF_UNIX).connect(os.environ["AR_TEST_SOCK"])
+    score = 1
+except OSError:
+    pass
+score += 2 * os.path.isdir("/run/user")
+print(json.dumps({"score": score}))
+'''
+
+
+@needs_bwrap
+def test_confine_cuts_the_session(tmp_path: Path, services: tuple[int, Path],
+                                  monkeypatch: pytest.MonkeyPatch) -> None:
+    """Confined, a run reaches neither /run nor a socket an environment variable names."""
+    _, runtime = services
+    sock = socket.socket(socket.AF_UNIX)
+    sock.bind(str(runtime / "agent.sock"))
+    sock.listen(8)
+    monkeypatch.setenv("AR_TEST_SOCK", str(runtime / "agent.sock"))
+    (tmp_path / "probe.py").write_text(SESSION)
+    (tmp_path / "data.txt").write_text("x\n")
+    instrument = tmp_path / "ar_compare.py"
+    instrument.write_text(files("autoresearch").joinpath("templates", "ar_compare.py")
+                          .read_text())
+
+    def score(*flags: str) -> int:
+        r = subprocess.run([sys.executable, str(instrument), "--data", "data.txt", "--seeds",
+                            "1", "--metric", "score", "--direction", "max", "--isolate", *flags,
+                            "--", "python3", "probe.py"],
+                           cwd=tmp_path, capture_output=True, text=True, check=False)
+        assert r.returncode == 0, r.stderr
+        return int(json.loads(r.stdout)["arms"]["head"]["scores"][0])
+
+    try:
+        assert score() & 1 and score("--confine", "--share", "net", "--share", "dbus") & 1 == 0
+        assert score("--confine", "--share", "net") == 0
+    finally:
+        sock.close()
