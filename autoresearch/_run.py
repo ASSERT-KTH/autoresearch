@@ -50,7 +50,7 @@ def compare_argv(cfg: Config, data: str, seeds: int, *arms: str) -> list[str]:
         argv += ["--hide", cfg.holdout_glob]
         if cfg.run_sandbox:
             argv += ["--isolate"]
-            if cfg.run_share is not None and confines(cfg.root):
+            if confines(cfg.root):
                 argv += ["--confine", *(x for s in cfg.run_share for x in ("--share", s))]
     return [*argv, "--", *cfg.command]
 

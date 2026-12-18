@@ -53,9 +53,10 @@ def compare(root: Path, *flags: str) -> list[str]:
     return _run.compare_argv(load(root), "data/val.jsonl", 1)
 
 
-def test_unset_keeps_the_old_command(make_study: Make) -> None:  # backward compatible
+def test_unset_keeps_the_network_not_the_bus(make_study: Make) -> None:
     argv = compare(make_study(**{"[run]\n": "[run]\nsandbox = true\n"}))
-    assert "--isolate" in argv and "--confine" not in argv and "--share" not in argv
+    i = argv.index("--isolate") + 1
+    assert argv[i:i + 4] == ["--confine", "--share", "net", "--"]
 
 
 @pytest.mark.parametrize(("share", "flags"), [
@@ -74,8 +75,9 @@ def test_share_needs_the_sandbox(make_study: Make) -> None:
         load(root)
 
 
-def test_doctor_finds_an_instrument_that_cannot_confine(make_study: Make) -> None:
-    root = make_study(**{"[run]\n": "[run]\nsandbox = true\nsandbox_share = []\n"})
+@pytest.mark.parametrize("share", ["sandbox_share = []\n", ""])  # declared, or unset
+def test_doctor_finds_an_instrument_that_cannot_confine(make_study: Make, share: str) -> None:
+    root = make_study(**{"[run]\n": f"[run]\nsandbox = true\n{share}"})
     compare(root)
     path = root / _run.COMPARE
     path.write_text(path.read_text().replace("--confine", "--no-such-flag"))
@@ -110,7 +112,7 @@ def services() -> Iterator[tuple[int, Path]]:
 
 @needs_bwrap
 @pytest.mark.parametrize(("flags", "score"), [
-    ([], 3),                                            # unset: both reachable, as before
+    ([], 3),                                            # an instrument without --confine
     (["--confine"], 0),                                 # sandbox_share = []
     (["--confine", "--share", "net"], 1),
     (["--confine", "--share", "dbus"], 2),

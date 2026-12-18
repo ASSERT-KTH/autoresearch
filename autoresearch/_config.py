@@ -67,11 +67,10 @@ class Config:
         return bool(self.raw["run"].get("sandbox", True))
 
     @property
-    def run_share(self) -> list[str] | None:
-        """What a sandboxed run keeps (run.sandbox_share): "net", "dbus"; None (unset): both,
-        as before the key existed, without a word."""
-        s = self.raw["run"].get("sandbox_share")
-        return None if s is None else [str(x) for x in s]
+    def run_share(self) -> list[str]:
+        """What a sandboxed run keeps (run.sandbox_share): "net", "dbus"; unset, the network
+        only: the session bus reaches systemd, which starts a process outside the sandbox."""
+        return [str(x) for x in self.raw["run"].get("sandbox_share", ["net"])]
 
     @property
     def run_seconds(self) -> int:
@@ -213,7 +212,7 @@ def load(root: Path) -> Config:
         raise ConfigError(f"{path}: data.explore and data.confirm are the same file")
     if not cfg.is_protected(cfg.confirm) or not cfg.is_protected(cfg.explore):
         raise ConfigError(f"{path}: data.explore and data.confirm must be in surface.frozen")
-    if cfg.run_share is not None and not cfg.run_sandbox:
+    if "sandbox_share" in cfg.raw["run"] and not cfg.run_sandbox:
         raise ConfigError(f"{path}: run.sandbox_share names what a sandboxed run keeps: it "
                           "needs run.sandbox = true")
     joined = " ".join(cfg.command)
