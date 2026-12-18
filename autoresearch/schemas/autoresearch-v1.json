@@ -120,6 +120,32 @@
             ]
           },
           "description": "What a sandboxed run keeps, everything else being cut: `net` (the network), `dbus` (the D-Bus session bus, hence the keyring); [] cuts both. For a frozen run command that sends the evaluation to a remote machine (a GPU) and waits for it. Held-out data stays out of sight either way. Unset: [\"net\"], the network stays and the session's sockets are cut (an instrument pinned by an older `ar init` cannot cut them: `ar doctor` says so)."
+        },
+        "remote": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "host"
+          ],
+          "description": "Run every evaluation on another host over ssh (a GPU machine): each arm's copy goes to a fresh directory there with a MANIFEST of hashes, checked before one detached job runs its seeds; the job is polled, so a dropped connection loses no run, and killed past seeds × budget.run_seconds. The attempt's code never runs locally. Needs ssh (non-interactive), rsync and sha256sum, and an instrument from an `ar init` that knows --remote-host.",
+          "properties": {
+            "host": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The ssh destination (an alias of ~/.ssh/config), also the run's host in ar/experiment.toml."
+            },
+            "workdir": {
+              "type": "string",
+              "minLength": 1,
+              "default": "ar-runs",
+              "description": "Directory on the host (relative to its home) holding one fresh <utc>-<random> directory per arm and run."
+            },
+            "launch": {
+              "type": "string",
+              "pattern": "\\{cmd\\}",
+              "description": "Optional shell template the job runs under on the host, {cmd} substituted (e.g. \"nice -n 10 {cmd}\", or a site's job runner): it must run {cmd} to its end, in the foreground."
+            }
+          }
         }
       }
     },

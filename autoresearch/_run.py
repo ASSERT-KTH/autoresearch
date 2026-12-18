@@ -55,7 +55,28 @@ def compare_argv(cfg: Config, data: str, seeds: int, *arms: str) -> list[str]:
                 argv += ["--confine", *(x for s in cfg.run_share for x in ("--share", s))]
     if cfg.controls and controls(cfg.root):
         argv += [x for c in cfg.controls for x in ("--control", str(c["metric"]))]
+    if (r := cfg.remote) and remotes(cfg.root):
+        argv += ["--remote-host", r["host"], "--remote-workdir", r["workdir"],
+                 "--remote-timeout", str(seeds * cfg.run_seconds)]
+        argv += ["--remote-launch", r["launch"]] if r["launch"] else []
     return [*argv, "--", *cfg.command]
+
+
+def remotes(root: Path) -> bool:
+    """Whether the study's pinned instrument can run on a remote host ([run.remote])."""
+    path = root / COMPARE
+    return path.exists() and "--remote-host" in path.read_text()
+
+
+def unsupported(cfg: Config) -> list[str]:
+    """What the configuration asks and the pinned instrument cannot do: running it anyway
+    would leave a keep unchecked, or run on this host what must run on another."""
+    out = []
+    if cfg.controls and not controls(cfg.root):
+        out.append(f"{COMPARE} predates [[controls]]: no keep goes unchecked")
+    if cfg.remote and not remotes(cfg.root):
+        out.append(f"{COMPARE} predates [run.remote]: it would run here")
+    return out
 
 
 def controls(root: Path) -> bool:

@@ -203,11 +203,9 @@
             "minLength": 1
           },
           "host": {
-            "enum": [
-              "local",
-              "gpu1",
-              "alvis"
-            ]
+            "type": "string",
+            "minLength": 1,
+            "description": "Where the run executed: `local`, or the name of the remote host (e.g. its ssh alias)."
           },
           "models": {
             "type": "array",

@@ -132,6 +132,8 @@ def _measure_baseline(cfg: Config, root: Path, log: str, k: int) -> dict[str, An
     lines = _ledger.read(root)
     n, head = len(lines), _git.head(root)
     seeds = cfg.run("noise_seeds")
+    if missing := _run.unsupported(cfg):
+        raise StudyError("; ".join(missing))
     output = f"ar/attempts/{n}.json"
     out = _run.labelled(root, ["--explore", log], [cfg.explore], output,
                         _run.compare_argv(cfg, cfg.explore, seeds),
@@ -232,9 +234,8 @@ def _attempt(cfg: Config, root: Path, wt: Path, base: str, lines: list[dict[str,
                                                                           cfg.run_seconds)
     if refusals:
         return "rejected", "; ".join(refusals)
-    if cfg.controls and not _run.controls(root):
-        return "rejected", (f"{_run.COMPARE} predates [[controls]]: no keep goes unchecked "
-                            "(`ar doctor`)")
+    if missing := _run.unsupported(cfg):
+        return "rejected", "; ".join(missing) + " (`ar doctor`)"
     output = f"ar/attempts/{entry['n']}.json"
     out = _run.labelled(wt, ["--explore", log_path(root)], [cfg.explore], output,
                         _run.compare_argv(cfg, cfg.explore, cfg.run("seeds_per_attempt")),
@@ -308,6 +309,8 @@ def confirm(root: Path) -> Verdict:
                          f"{k + 1}")
     if not kept_this_round(lines):
         raise Refused(f"no kept attempt in round {k}: nothing to confirm")
+    if missing := _run.unsupported(cfg):
+        raise Refused("; ".join(missing))
     _clean(root)
     best, origin = _git.head(root), base_line["commit"]
     best_arm, base_arm = f"arms/r{k}-best", f"arms/r{k}-baseline"

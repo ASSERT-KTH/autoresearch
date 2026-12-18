@@ -73,6 +73,15 @@ class Config:
         return [str(x) for x in self.raw["run"].get("sandbox_share", ["net"])]
 
     @property
+    def remote(self) -> dict[str, str] | None:
+        """[run.remote]: host, workdir, launch; None when runs are local."""
+        r = self.raw["run"].get("remote")
+        if r is None:
+            return None
+        return {"host": str(r["host"]), "workdir": str(r.get("workdir", "ar-runs")),
+                "launch": str(r.get("launch", ""))}
+
+    @property
     def run_seconds(self) -> int:
         return int(self.raw["budget"]["run_seconds"])
 

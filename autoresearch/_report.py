@@ -190,7 +190,8 @@ def report(root: Path) -> tuple[int, str]:
         "table": "none", "exploration_log": [log], "models": [name],
         "code": [_run.COMPARE, _run.SEARCH],
     }
-    runs: list[dict[str, Any]] = [{"name": "search", "host": "local", "command": "ar loop",
+    here = cfg.remote["host"] if cfg.remote else "local"
+    runs: list[dict[str, Any]] = [{"name": "search", "host": here, "command": "ar loop",
                                    "code": [_run.COMPARE],
                                    "results": ["ar/attempts/", SEARCH_RESULTS]}]
     evidence: list[dict[str, Any]] = [{
@@ -207,7 +208,8 @@ def report(root: Path) -> tuple[int, str]:
         breached = list(_run.out_of_band(cfg, c.get("arms", {}).get("best", {})))
         verdict = decision(cmp, alpha, breached)
         body += _confirm_text(k, c, verdict, breached)
-        runs.append({"name": f"confirm-r{k}", "host": "local",
+        host = c.get("arms", {}).get("best", {}).get("remote", {}).get("host", "local")
+        runs.append({"name": f"confirm-r{k}", "host": host,
                      "command": shlex.join(prov["command"]), "code": [_run.COMPARE],
                      "results": [path]})
         evidence.append({

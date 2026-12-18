@@ -258,22 +258,28 @@ A backend implements `run(worktree, payload, timeout) -> AgentRun` and registers
   - `dbus`: the session bus reaches the user's services, which act outside the sandbox: the keyring hands out every secret it holds, and `systemd --user` can start a command that reads any file, held-out data included. Share it only with a frozen wrapper that runs the mutable code elsewhere.
   - `net`: the run can send what it sees anywhere, and reach services on the host's loopback (a local file server, an SSH daemon with the user's keys) that read files outside the sandbox.
   - On the remote machine, the mutable code sees what the wrapper sends: the run's copy (never another round's held-out data), and whatever earlier runs left there. A wrapper sends the copy only, to a fresh directory per run.
+- With `[run.remote]`, the attempt's code runs on the host unsandboxed, as the ssh user. It sees its own copy and every earlier run directory under `workdir`. Those directories include confirmations, whose copies hold their round's held-out data, which is spent once confirmed. A round's held-out data reaches the host only at its confirmation, after that round's search.
 
   Unset, `run.sandbox_share` is `["net"]`: a sandboxed run keeps the network, never the bus unless declared. Declare `[]` unless the run needs the network.
 - The agent's sandbox keeps the network, for its API: the agent can send what it sees anywhere and reach services on the host's loopback, and abstract Unix sockets (an X server's, `@/tmp/.X11-unix/X0`) live in the network namespace, out of reach of any mount. It reads the keys `agent.secrets` hands it.
 
 ## Runs on a remote GPU
 
-When the evaluation needs a GPU that `ar`'s host does not have, `run.command` is a frozen wrapper (in `surface.frozen`) that sends the run's copy of the study to the GPU machine, starts the evaluation there, waits for it, and prints its JSON. Under `run.sandbox`, such a wrapper needs the network, and often the session bus (its credentials are in the keyring, reached through the Secret Service). Declare it:
+When the evaluation needs a GPU that `ar`'s host does not have, declare the host: every run of `run.command` then executes there, never on `ar`'s host.
 
 ```toml
-[run]
-command = ["python3", "experiments/gpu_run.py", "--seed", "{seed}", "{data}"]  # frozen
-sandbox = true
-sandbox_share = ["net", "dbus"]
+[run.remote]
+host = "gpu-box"            # an ssh destination (an alias of ~/.ssh/config), non-interactive
+workdir = "ar-runs"         # on the host: one fresh directory per arm and run
+launch = "nice -n 10 {cmd}" # optional: what the job runs under (a site's job runner); it must
+                            # run {cmd} to its end, in the foreground
 ```
 
-The run still works on a copy of the study without other rounds' held-out data, with the study, its repository and `/tmp` out of sight; only the network and the session bus (`$XDG_RUNTIME_DIR/bus`) stay. With `sandbox_share = []` a run gets neither: no network (its own empty network namespace) and none of the session's sockets (`$XDG_RUNTIME_DIR` is empty, `DBUS_SESSION_BUS_ADDRESS` unset). The copy holds no `.git`: a wrapper that records the commit gets it from its arguments, not from `git`.
+For each arm, the instrument (`experiments/ar_compare.py`) makes the copy it would run locally (without other rounds' held-out data) and sends it with `rsync` to `<workdir>/<$OSAUDIT_NOW>-<random>/`, along with a `MANIFEST` of every file's sha256. On the host, the manifest is checked (`sha256sum -c`) before anything runs. One detached job (`setsid nohup`) then runs the arm's seeds in sequence: each writes `out-<seed>.json`, and the job writes `rc` when done. The instrument polls `rc` over ssh and retries a dropped connection, so a run outlives its connection. Past seeds × `budget.run_seconds`, it kills the job's process group. It fetches the outputs and reads each seed's metric and controls as for a local run. Each arm of the results file records `remote: {host, dir, manifest_sha256}`, and `ar/experiment.toml` names the host. The remote directory stays, for inspection.
+
+The attempt's code never runs on `ar`'s host, so the sandbox needs neither the network nor the session bus: ssh and rsync run in the instrument, outside any jail, with the user's ssh agent. `ar doctor` runs one seed there, end to end (`doctor/remote`). The host needs `sh`, `setsid`, `sha256sum`, `rsync` and the run's own tools.
+
+Without `[run.remote]`, a frozen wrapper in `run.command` can do the same by hand. Under `run.sandbox` it then needs `sandbox_share = ["net", "dbus"]` (network, and the keyring through the bus), and each is a way out (see Limits). With `sandbox_share = []`, a run gets neither: it has its own empty network namespace and none of the session's sockets.
 
 ## License
 

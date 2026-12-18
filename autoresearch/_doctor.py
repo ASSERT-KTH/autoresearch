@@ -59,7 +59,10 @@ def check(root: Path) -> list[Finding]:
                            'data.confirm = "data/holdout-{round}.<ext>" and data.holdout_command '
                            "writing fresh data for {round} at {path}"))
     out += _outside(cfg)
-    out += _run_probe(cfg.command, cfg.explore, cfg.metric, cfg.run_seconds, root)
+    if cfg.remote:
+        out += _remote_probe(cfg, root)
+    else:
+        out += _run_probe(cfg.command, cfg.explore, cfg.metric, cfg.run_seconds, root)
     bwrap = bwrap_problem()
     if cfg.run_sandbox and bwrap:
         out.append(Finding("doctor/sandbox", f"{bwrap}: runs cannot be sandboxed",
@@ -72,10 +75,10 @@ def check(root: Path) -> list[Finding]:
         out.append(Finding("doctor/instrument", f"{_run.COMPARE} predates held-out isolation: "
                            "an attempt's code can read every round's held-out data",
                            "start a new study with `ar init` (the instrument is pinned)"))
-    if (root / _run.COMPARE).exists() and cfg.controls and not _run.controls(root):
-        out.append(Finding("doctor/instrument", f"{_run.COMPARE} predates [[controls]]: it "
-                           "reports no control, so every attempt is rejected",
-                           "start a new study with `ar init` (the instrument is pinned)"))
+    if (root / _run.COMPARE).exists():
+        out += [Finding("doctor/instrument", f"{x}: every attempt is rejected",
+                        "start a new study with `ar init` (the instrument is pinned)")
+                for x in _run.unsupported(cfg)]
     a, _ = _study.next_test(cfg, root)
     if 2.0 ** -cfg.run("confirm_seeds") >= a:
         need = math.ceil(-math.log2(a)) + 1
@@ -189,6 +192,36 @@ def _run_probe(command: list[str], data: str, metric: str, timeout: int,
             raise ValueError
     except (ValueError, KeyError, TypeError):
         return [Finding("doctor/run", f"{' '.join(argv)} printed no finite {metric!r}", fix)]
+    return []
+
+
+def _remote_probe(cfg: Config, root: Path) -> list[Finding]:
+    """One seed on the remote host, through the instrument exactly as a run goes there: ssh,
+    the upload, the manifest check, the detached job, the poll and the fetch."""
+    from importlib.resources import files
+
+    pinned = root / _run.COMPARE
+    instrument = pinned if _run.remotes(root) else Path(str(
+        files("autoresearch").joinpath("templates", "ar_compare.py")))
+    r = cfg.remote
+    assert r is not None
+    argv = ["python3", str(instrument), "--data", cfg.explore, "--seeds", "1", "--metric",
+            cfg.metric, "--direction", cfg.direction, "--hide", cfg.holdout_glob,
+            "--remote-host", r["host"], "--remote-workdir", r["workdir"],
+            "--remote-timeout", str(cfg.run_seconds),
+            *(["--remote-launch", r["launch"]] if r["launch"] else []),
+            *(x for c in cfg.controls for x in ("--control", str(c["metric"]))),
+            "--", *cfg.command]
+    fix = (f"ssh {r['host']} must work without a prompt (BatchMode), with rsync, sha256sum and "
+           f"the run's tools there; run.command must print a finite {cfg.metric!r}")
+    try:
+        p = subprocess.run(argv, cwd=root, capture_output=True, text=True, check=False,
+                           timeout=cfg.run_seconds + 300)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return [Finding("doctor/remote", f"one run on {r['host']}: {e}", fix)]
+    if p.returncode != 0:
+        tail = (p.stderr.strip().splitlines() or [f"exit {p.returncode}"])[-1][:300]
+        return [Finding("doctor/remote", f"one run on {r['host']} failed: {tail}", fix)]
     return []
 
 
