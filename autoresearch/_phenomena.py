@@ -127,7 +127,7 @@ def discover(root: Path, k: int | None = None, agent: str | None = None,
     statement, children = reply.get("statement"), reply.get("children")
     if not isinstance(statement, str) or len(statement) < 20 or not isinstance(children, list):
         raise StudyError("the reader's reply has no statement or no children list")
-    section = f"../REPORT.md#round-r{k}-confirmatory"
+    section = f"REPORT.md#round-r{k}-confirmatory"
     proposed = [{**c, "explains": [section]} for c in children[:disc["children"]]
                 if isinstance(c, dict)]
     written, problems = _ideas.add(root, proposed, res["provenance"]["study"])

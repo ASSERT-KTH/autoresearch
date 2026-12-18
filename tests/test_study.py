@@ -160,3 +160,23 @@ def test_confirm_refused_when_holdout_was_explored(make_study: Make,
         _study.confirm(root)
     assert git(root, "rev-parse", "HEAD") == head  # nothing registered
     assert git(root, "status", "--porcelain") == ""
+
+
+def test_experiment_paths_are_relative_to_the_study_root(make_study: Make,
+                                                         script3: list[dict[str, Any]]) -> None:
+    """ar/experiment.toml names files with one base, the study's root (not ar/)."""
+    import tomllib
+    root = make_study(script3)
+    _study.init(root)
+    _study.loop(root, iterations=3)
+    _study.confirm(root)
+    report(root)
+    exp = tomllib.loads((root / "ar" / "experiment.toml").read_text())
+    paths = [*exp["code"], *exp["exploration_log"], *exp.get("prereg", [])]
+    paths += [p for r in exp["runs"] for p in (*r["code"], *r["results"])]
+    paths += [v["results"] for v in exp.get("verdict", [])]
+    paths += [e["findings"].split("#")[0] for e in exp["evidence"]]
+    assert paths and all((root / p).exists() for p in paths), [
+        p for p in paths if not (root / p).exists()]
+    anchors = {e["findings"].split("#")[1] for e in exp["evidence"]}
+    assert {"search-exploratory", "round-r0-confirmatory"} <= anchors

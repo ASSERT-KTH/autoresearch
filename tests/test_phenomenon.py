@@ -75,7 +75,7 @@ def test_go_round_becomes_a_phenomenon_with_vetted_children(go_round: Any,
     assert x["purpose"] == "explanation" and x["precheck"]["verified"]
     assert x["origin"][0].startswith("prereg/")
     assert _ideas.load(root, "why-a-cubic-fits")["explains"] == [
-        "../REPORT.md#round-r0-confirmatory"]
+        "REPORT.md#round-r0-confirmatory"]
     assert _phenomena.undiscovered(root) == []
     with pytest.raises(_study.StudyError, match="phenomenon"):
         _claims.run(root, "phenomenon-r0")

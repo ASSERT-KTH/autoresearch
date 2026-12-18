@@ -1,5 +1,8 @@
 """`ar report`: the search summary (results/search.json), ar/experiment.toml and REPORT.md.
 
+Every path in ar/experiment.toml (code, results, exploration log, pre-registrations, findings)
+is relative to the study's root, never to ar/.
+
 Everything is generated from results files; every number of REPORT.md is a value of one of
 them, printed with four significant digits and its sign, so that `osaudit numbers` traces it.
 Each results file declares the instruments it depends on: a round's confirmation depends on its
@@ -194,7 +197,7 @@ def report(root: Path) -> tuple[int, str]:
         "strength": {name: "moderate" if search["decisions"]["keep"] else "none"},
         "basis": f"exploratory: first baseline {fmt(search['baseline'])}, best "
                  f"{fmt(search['best'])}",
-        "findings": "../REPORT.md#search-exploratory"}]
+        "findings": "REPORT.md#search-exploratory"}]
     verdicts, depends = [], [{"file": SEARCH_RESULTS, "instruments": [_run.SEARCH]}]
     for k, path, c in confirmations:
         cmp, prov = c["comparison"], c["provenance"]
@@ -210,7 +213,7 @@ def report(root: Path) -> tuple[int, str]:
             "strength": {name: _level(cmp, alpha)},
             "basis": f"{cmp['n']} paired seeds, mean difference {fmt(cmp['diff_mean'])}, "
                      f"p {fmt(cmp['p_value'])}, alpha {fmt(alpha)}",
-            "findings": f"../REPORT.md#round-r{k}-confirmatory"})
+            "findings": f"REPORT.md#round-r{k}-confirmatory"})
         verdicts.append({"name": f"H{k}", "decision": verdict, "results": path})
         depends.append(_depends(cfg, root, k, path, c))
     claims = _claims.judged(root)
@@ -227,7 +230,7 @@ def report(root: Path) -> tuple[int, str]:
             "claim": claim["statement"],
             "strength": {name: "strong" if verdict in _claims.GO[kind] else "none"},
             "basis": f"{kind}, registered in {res['provenance']['study']}: {verdict}",
-            "findings": f"../REPORT.md#claim-{ident}-confirmatory"})
+            "findings": f"REPORT.md#claim-{ident}-confirmatory"})
         verdicts.append({"name": f"C-{ident}",
                          "decision": "GO" if verdict in _claims.GO[kind] else "STOP",
                          "results": rel})
