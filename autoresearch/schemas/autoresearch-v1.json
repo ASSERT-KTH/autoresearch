@@ -109,6 +109,17 @@
           "type": "boolean",
           "default": true,
           "description": "Run every evaluation under bubblewrap, on a copy of the tree without the held-out data of other rounds, the study and its repository out of sight (needs an instrument from ar 0.2.4 or later)."
+        },
+        "sandbox_share": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "net",
+              "dbus"
+            ]
+          },
+          "description": "What a sandboxed run keeps, everything else being cut: `net` (the network), `dbus` (the D-Bus session bus, hence the keyring); [] cuts both. For a frozen run command that sends the evaluation to a remote machine (a GPU) and waits for it. Held-out data stays out of sight either way. Unset: the network and the session's sockets stay reachable, as before this key (an instrument pinned by an older `ar init` cannot cut them: `ar doctor` says so)."
         }
       }
     },
