@@ -4,10 +4,11 @@
 The prompt goes on its standard input; its reply is its standard output, whose last JSON object
 is parsed (a CLI that wraps its reply in a JSON envelope must not: print the reply itself).
 Timeout, transcript (`<label>.txt`, its stdout) and sandbox are those of claude-code. Under
-the sandbox the network stays up and the session bus ($XDG_RUNTIME_DIR/bus) is bound, for CLIs
-that read their API keys from the keyring (Secret Service); `agent.writable` adds the paths
-the CLI writes besides its workspace and the usual state directories. The held-out data and
-the study's `.git` stay hidden.
+the sandbox the network stays up but the session bus does not (through it, systemd starts
+processes outside the sandbox): a CLI that reads its API keys from the keyring with Python's
+`keyring` gets those `agent.secrets` names; `agent.writable` adds the paths the CLI writes
+besides its workspace and the usual state directories. The held-out data and the study's
+`.git` stay hidden.
 """
 
 from __future__ import annotations
@@ -23,7 +24,6 @@ from ._claude_code import ClaudeCode
 class Command(ClaudeCode):
     name = "command"
     suffix = ".txt"
-    bus = True
 
     def __init__(self, cfg: Config) -> None:
         super().__init__(cfg)

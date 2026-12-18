@@ -268,6 +268,8 @@ def _agent_turn(cfg: Config, root: Path) -> list[Finding]:
     fix = "add the directories it writes to agent.writable"
     if be.name == "claude-code":
         fix += ", or set agent.binary to the Claude Code executable itself"
+    else:  # the sandbox has no session bus, hence no keyring
+        fix += ", and the keyring keys it reads to agent.secrets"
     return [Finding("doctor/agent-turn", f"the agent cannot run in its sandbox: {why}", fix)]
 
 
