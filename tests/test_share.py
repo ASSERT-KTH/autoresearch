@@ -128,7 +128,7 @@ def test_instrument_cuts_what_is_not_shared(tmp_path: Path, services: tuple[int,
                           .read_text())
     r = subprocess.run([sys.executable, str(instrument), "--data", "data.txt", "--seeds", "1",
                         "--metric", "score", "--direction", "max", "--isolate", *flags, "--",
-                        sys.executable, "probe.py", str(port)],
+                        "python3", "probe.py", str(port)],  # not under /tmp, which it empties
                        cwd=tmp_path, capture_output=True, text=True, check=False)
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout)["arms"]["head"]["scores"] == [score]
