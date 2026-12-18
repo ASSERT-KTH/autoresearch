@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,7 @@ class Outcome:
     status: str               # ok | crash | timeout
     results: dict[str, Any] | None
     reason: str
+    seconds: float = 0.0      # wall time of the run, counted against budget.total_seconds
 
 
 def osaudit() -> list[str]:
@@ -117,15 +119,18 @@ def labelled(cwd: Path, label: list[str], inputs: list[str], output: str, cmd: l
         argv += ["--input", i]
     argv += ["-o", output, "--", *cmd]
     (cwd / output).parent.mkdir(parents=True, exist_ok=True)
+    start = time.monotonic()
     try:
         r = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout,
                            check=False, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
     except subprocess.TimeoutExpired:
-        return Outcome("timeout", None, f"over {timeout:g} s")
+        return Outcome("timeout", None, f"over {timeout:g} s", time.monotonic() - start)
+    took = time.monotonic() - start
     if r.returncode != 0:
         lines = (r.stderr.strip() or r.stdout.strip()).splitlines()
-        return Outcome("crash", None, " | ".join(lines[-3:])[:500] or f"exit {r.returncode}")
-    return Outcome("ok", json.loads((cwd / output).read_text()), "")
+        return Outcome("crash", None, " | ".join(lines[-3:])[:500] or f"exit {r.returncode}",
+                       took)
+    return Outcome("ok", json.loads((cwd / output).read_text()), "", took)
 
 
 def dry_run(cwd: Path, prereg: str, inputs: list[str], output: str, cmd: list[str]) -> list[str]:

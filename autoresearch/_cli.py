@@ -19,10 +19,11 @@
     ar next          the next round: fresh held-out data, a new baseline
     ar forever       vet, loop, confirm, report, push, next: until the question is exhausted
     ar service       install|print|status|uninstall `ar forever` as a systemd user service
+    ar status        the compute spent (seconds, runs) and what budget.total_* leaves
 
 Silent when there is nothing to say; one line per attempt; `--json` for objects.
 Exit status: 0 done, 1 refused (a finding, nothing to confirm), 2 cannot run (configuration,
-state), 3 crashed (an unexpected error: worth a retry).
+state), 3 crashed (an unexpected error: worth a retry), 4 budget spent (budget.total_*).
 """
 
 from __future__ import annotations
@@ -39,7 +40,18 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
-from . import __version__, _claims, _doctor, _forever, _phenomena, _report, _service, _study, _vet
+from . import (
+    __version__,
+    _budget,
+    _claims,
+    _doctor,
+    _forever,
+    _phenomena,
+    _report,
+    _service,
+    _study,
+    _vet,
+)
 from ._config import ConfigError
 from ._git import GitError
 
@@ -82,6 +94,7 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("next", help="start the next round")
     svc = sub.add_parser("service", help="`ar forever` as a systemd user service")
     svc.add_argument("action", choices=["install", "print", "status", "uninstall"])
+    sub.add_parser("status", help="compute spent and the budget left")
     return p
 
 
@@ -89,6 +102,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     a = parser().parse_args(argv)
     try:
         code = _dispatch(a, a.root)
+    except _budget.BudgetSpent as e:
+        print(f"ar: {e}", file=sys.stderr)
+        code = 4
     except (ConfigError, GitError, _study.StudyError, KeyError, ValueError, RuntimeError) as e:
         refused = isinstance(e, _study.Refused)
         print(f"ar: {e}", file=sys.stderr)
@@ -139,6 +155,11 @@ def _dispatch(a: argparse.Namespace, root: Path) -> int:
             print(_service.status(root))
         else:
             _service.uninstall(root)
+        return 0
+    if a.cmd == "status":
+        from ._config import load
+        st = _budget.status(load(root), root)
+        print(json.dumps(st) if a.json else _budget.line(st))
         return 0
     if a.cmd == "init":
         line = _study.init(root)

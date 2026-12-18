@@ -41,7 +41,7 @@ def unit(root: Path) -> str:
         f"Environment=PATH={os.environ.get('PATH', '/usr/bin:/bin')}\n"
         "Restart=on-failure\n"
         "RestartSec=900\n"
-        "RestartPreventExitStatus=1 2\n\n"
+        "RestartPreventExitStatus=1 2 4\n\n"
         "[Install]\n"
         "WantedBy=default.target\n")
 

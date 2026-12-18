@@ -93,6 +93,16 @@
             "minimum": 0,
             "description": "Baseline only: standard deviation of the metric over noise_seeds seeds."
           },
+          "seconds": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Wall time of the attempt's runs (the instrument under osaudit run), the baseline's included; absent when nothing ran. Summed against budget.total_seconds."
+          },
+          "runs": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Runs of the run command the attempt made (its seeds); absent when nothing ran. Summed against budget.total_runs."
+          },
           "reason": {
             "type": "string"
           },
@@ -147,6 +157,43 @@
           "results": {
             "type": "string",
             "description": "The results file of the test."
+          },
+          "seconds": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Wall time of the test's runs, when they count against the study's budget (a round's confirmation)."
+          },
+          "runs": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Runs of the run command the test made (both arms' seeds), when they count against the budget."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    },
+    "stopped": {
+      "type": "array",
+      "description": "Each time the loop stopped for good, in order (a raised budget lets it start again).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reason",
+          "at"
+        ],
+        "properties": {
+          "reason": {
+            "enum": [
+              "budget"
+            ],
+            "description": "budget: budget.total_seconds or budget.total_runs reached."
+          },
+          "detail": {
+            "type": "string"
           },
           "at": {
             "type": "string",

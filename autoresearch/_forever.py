@@ -7,8 +7,10 @@ A round without a keep searches again (each `ar loop` stops at budget.plateau). 
 stops only when it cannot go on honestly, or has nothing left to do: a question exhausted
 (the agent changed nothing in budget.plateau attempts in a row; exit 0, after confirming what
 the round kept), a single-round study whose held-out data is spent,
-a report that osaudit does not pass (exit 1: a human must look), or an agent that failed
-`_study.BROKEN` attempts in a row (exit 2: a broken installation, which no restart fixes).
+a report that osaudit does not pass (exit 1: a human must look), an agent that failed
+`_study.BROKEN` attempts in a row (exit 2: a broken installation, which no restart fixes), or
+the study's budget spent (budget.total_seconds or total_runs: exit 4, after confirming what
+the round kept, with `stopped` in the ledger).
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import _git, _ledger, _merge, _phenomena, _study, _vet
+from . import _budget, _git, _ledger, _merge, _phenomena, _study, _vet
 from ._config import load
 from ._report import report
 
@@ -93,10 +95,13 @@ def forever(root: Path, rounds: int | None = None, agent: str | None = None,
         if done:
             reason = (f"question exhausted: the agent changed nothing in {load(root).plateau} "
                       "attempts in a row")
+        spent = _budget.over(load(root), root)
         if not _study.kept_this_round(lines):
             if done:
                 say(reason)
                 break
+            if spent:
+                halt(root, spent, say)
             continue
         v = _study.confirm(root)
         verdicts.append(v)
@@ -116,8 +121,20 @@ def forever(root: Path, rounds: int | None = None, agent: str | None = None,
         if done:
             say(reason)
             break
+        if spent:
+            halt(root, spent, say)
         _study.next_round(root)
     return verdicts
+
+
+def halt(root: Path, why: str, say: Say) -> None:
+    """The budget is spent: record it in the ledger, publish, and stop for good (exit 4)."""
+    why = _budget.over(load(root), root) or why  # a confirmation may have run since
+    _budget.stop(root, why)
+    _git.commit_all(root, "ar: stopped, budget spent")
+    deliver(root)
+    say(why)
+    raise _budget.BudgetSpent(why)
 
 
 def _line(x: dict[str, Any]) -> str:

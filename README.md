@@ -5,7 +5,7 @@ An unattended research loop driven by code and structured data, whose every resu
 A coding agent proposes a change; `ar` commits it, refuses it if it touches anything but the declared mutable files, runs it through `osaudit run` under a time budget, keeps it if it beats the best by more than the measured noise, and records it in a ledger whatever the outcome.
 The search is exploratory: it spends its data.
 Each round ends with a claim: a pre-registration that `ar` writes and runs once, on held-out data that no run has read, and that osaudit proves, from the repository alone, was fixed before its data was seen.
-Then the next round starts, on fresh held-out data. `ar forever` stops by itself only when the question is exhausted: the agent changed nothing in `budget.plateau` attempts in a row (exit 0, after confirming what the round kept).
+Then the next round starts, on fresh held-out data. `ar forever` stops by itself only when the question is exhausted, meaning the agent changed nothing in `budget.plateau` attempts in a row (exit 0, after confirming what the round kept), or when the study's compute budget is spent (`budget.total_seconds`, `budget.total_runs`: exit 4, also after confirming what the round kept).
 
 There is no skill, no prompt file and no hand-written Markdown: the objective and the walls are `autoresearch.toml`, every file `ar` writes names its JSON Schema ([assert-research-agent/schemas](https://github.com/ASSERT-KTH/assert-research-agent/tree/main/schemas)), and every rule is a refusal in code (knowledge as code, arXiv:2610.27693).
 
@@ -80,6 +80,8 @@ sandbox_share = []          # what a sandboxed run keeps: "net", "dbus" (unset: 
 run_seconds = 120
 iterations = 20             # attempts per `ar loop`
 plateau = 8                 # a loop stops after 8 attempts in a row without a keep
+total_seconds = 172800      # optional: the study's total run time (attempts, baselines, confirmations)
+total_runs = 2000           # optional: its total runs of run.command (seeds); set both before the first attempt
 
 [data]
 explore = "data/val.jsonl"                 # every attempt is measured on it
@@ -137,9 +139,10 @@ Without `{round}` in `data.confirm` the study has one round, and `ar forever` st
     ar next          the next round: fresh held-out data, a new baseline
     ar forever       vet, loop, confirm, report, push, merge, next, until the question is exhausted (--rounds N, --attempts N)
     ar service       install | print | status | uninstall
+    ar status        compute spent (seconds, runs), the budget left, an amended budget
 
 One line per attempt (`attempt 2: discard -0.954731 (delta -0.942216 vs threshold 0.0104527)`), `--json` for objects, nothing when there is nothing to say.
-Exit status: 0 done, 1 refused (a finding; the service is not restarted), 2 cannot run (configuration, state; not restarted), 3 crashed (restarted after 15 minutes).
+Exit status: 0 done, 1 refused (a finding; the service is not restarted), 2 cannot run (configuration, state; not restarted), 3 crashed (restarted after 15 minutes), 4 budget spent (not restarted).
 
 ## What happens
 
@@ -252,7 +255,7 @@ A backend implements `run(worktree, payload, timeout) -> AgentRun` and registers
 
 - Training data that every attempt reads is spent like the explore data, so it cannot be an input of a confirmation; in the toy, the training rows are generated in code by the frozen `prepare.py`.
 - An arm is its mutable files laid over the current tree: a file the search added stays in both arms.
-- A round without a keep searches again, at the agent's cost, until the agent changes nothing `budget.plateau` times in a row: bound it with `--attempts` or stop the service.
+- A round without a keep searches again, at the agent's cost, until the agent changes nothing `budget.plateau` times in a row: bound it with `--attempts`, `budget.total_seconds` or `budget.total_runs`, or stop the service. The budget counts the runs of attempts, baselines and round confirmations (as `ar/ledger.toml` records them, `seconds` and `runs`), not claims' runs nor the agent's own time. A run under way when the budget is reached finishes, and `ar forever` records `stopped` in the ledger. A raised budget lets it start again, and `ar status` reports the change as an amendment.
 - At confirmation, the arms' code runs in the same process as the evaluation, which reads the round's held-out data: code that reads its own evaluation data (its arguments, the evaluator's memory) cannot be walled off, only caught by reading the kept diffs (`git log refs/ar/attempts`, or `refs/ar/<dir>/attempts`). Every other held-out file is out of its sight, and no run during the search sees any.
 - `run.sandbox_share` opens walls, and each is a way out for code that runs on `ar`'s host (the wrapper, and any attempt's code that it runs locally rather than remotely):
   - `dbus`: the session bus reaches the user's services, which act outside the sandbox: the keyring hands out every secret it holds, and `systemd --user` can start a command that reads any file, held-out data included. Share it only with a frozen wrapper that runs the mutable code elsewhere.

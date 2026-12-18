@@ -171,6 +171,16 @@
           "type": "integer",
           "minimum": 1,
           "description": "`ar loop` stops after this many attempts in a row without a keep."
+        },
+        "total_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "The study's total run time, summed over every attempt (baselines included) and round confirmation, as ar/ledger.toml records it. Once reached, `ar forever` confirms what the round kept, records `stopped` in the ledger and exits 4. Set it before the first attempt: a value changed later is reported as an amendment (`ar status`)."
+        },
+        "total_runs": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The study's total runs of run.command (seeds), summed like total_seconds, with the same stop."
         }
       }
     },

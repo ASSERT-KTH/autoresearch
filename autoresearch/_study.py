@@ -149,7 +149,8 @@ def _measure_baseline(cfg: Config, root: Path, log: str, k: int) -> dict[str, An
     line = _ledger.append(root, {
         "n": n, "round": k, "decision": "baseline", "base": head, "commit": head,
         "results": output, "metric": float(arm["mean"]), "threshold": threshold,
-        "noise_sd": sd, "reason": f"round {k}: noise floor over {seeds} seeds"})
+        "noise_sd": sd, "reason": f"round {k}: noise floor over {seeds} seeds",
+        "seconds": round(out.seconds, 3), "runs": seeds})
     _git.commit_all(root, f"ar: round {k} baseline and noise floor")
     return line
 
@@ -240,6 +241,7 @@ def _attempt(cfg: Config, root: Path, wt: Path, base: str, lines: list[dict[str,
     out = _run.labelled(wt, ["--explore", log_path(root)], [cfg.explore], output,
                         _run.compare_argv(cfg, cfg.explore, cfg.run("seeds_per_attempt")),
                         cfg.run_seconds)
+    entry["seconds"], entry["runs"] = round(out.seconds, 3), cfg.run("seeds_per_attempt")
     if out.results is None:
         return out.status, out.reason
     value = _run.metric(out.results)
@@ -259,11 +261,15 @@ def _attempt(cfg: Config, root: Path, wt: Path, base: str, lines: list[dict[str,
 def loop(root: Path, iterations: int | None = None,
          agent: str | None = None) -> list[dict[str, Any]]:
     """Attempts until `iterations`, budget.plateau attempts of this loop in a row without a
-    keep (each call searches afresh, so `ar forever` can always call it again), or BROKEN
-    attempts in a row the agent itself failed."""
+    keep (each call searches afresh, so `ar forever` can always call it again), BROKEN
+    attempts in a row the agent itself failed, or the study's budget spent."""
+    from . import _budget
+
     cfg = load(root)
     out: list[dict[str, Any]] = []
     for _ in range(iterations or cfg.iterations):
+        if _budget.over(cfg, root):
+            break
         out.append(step(root, agent))
         tail = [x["decision"] for x in out][-(cfg.plateau or len(out) + 1):]
         if cfg.plateau and len(tail) == cfg.plateau and "keep" not in tail:
@@ -359,7 +365,7 @@ def confirm(root: Path) -> Verdict:
     verdict = decision(out.results["comparison"], a,
                        list(_run.out_of_band(cfg, out.results["arms"]["best"])))
     record_test(root, f"r{k}", a, float(out.results["comparison"]["p_value"]), verdict == "GO",
-                output)
+                output, {"seconds": round(out.seconds, 3), "runs": 2 * seeds})
     _git.commit_all(root, f"ar: round {k} confirmation results")
     return Verdict(k, verdict, out.results["comparison"], prereg)
 
@@ -374,9 +380,12 @@ def next_test(cfg: Config, root: Path) -> tuple[float, dict[str, Any] | None]:
 
 
 def record_test(root: Path, claim: str, alpha: float, p: float, rejected: bool,
-                results: str) -> None:
+                results: str, spent: dict[str, Any] | None = None) -> None:
+    """A confirmatory test in the ledger; `spent`: its seconds and runs, when they count
+    against the study's budget (a round's confirmation)."""
     _ledger.append(root, {"n": len(_ledger.tests(root)) + 1, "claim": claim, "alpha": alpha,
-                          "p": p, "rejected": rejected, "results": results}, table="tests")
+                          "p": p, "rejected": rejected, "results": results, **(spent or {})},
+                   table="tests")
 
 
 def alpha_of(root: Path, prereg: str) -> float:
