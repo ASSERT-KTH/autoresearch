@@ -7,6 +7,7 @@ command over seeds (and, for the confirmation, over a second arm) and prints one
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -52,7 +53,27 @@ def compare_argv(cfg: Config, data: str, seeds: int, *arms: str) -> list[str]:
             argv += ["--isolate"]
             if confines(cfg.root):
                 argv += ["--confine", *(x for s in cfg.run_share for x in ("--share", s))]
+    if cfg.controls and controls(cfg.root):
+        argv += [x for c in cfg.controls for x in ("--control", str(c["metric"]))]
     return [*argv, "--", *cfg.command]
+
+
+def controls(root: Path) -> bool:
+    """Whether the study's pinned instrument reports control metrics ([[controls]])."""
+    path = root / COMPARE
+    return path.exists() and "--control" in path.read_text()
+
+
+def out_of_band(cfg: Config, arm: dict[str, Any]) -> dict[str, str]:
+    """The controls of `arm` (an instrument arm) outside expect ± tolerance: name -> reason."""
+    out = {}
+    for c in cfg.controls:
+        mean = float(arm.get("controls", {}).get(c["metric"], {}).get("mean", math.nan))
+        e, t = float(c["expect"]), float(c["tolerance"])
+        if not abs(mean - e) <= t:
+            out[str(c["name"])] = (f"control {c['name']}: {c['metric']} {mean:.6g} outside "
+                                   f"{e:g} ± {t:g}")
+    return out
 
 
 def confines(root: Path) -> bool:

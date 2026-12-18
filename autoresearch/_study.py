@@ -139,6 +139,9 @@ def _measure_baseline(cfg: Config, root: Path, log: str, k: int) -> dict[str, An
     if out.results is None:
         raise StudyError(f"baseline run {out.status}: {out.reason}")
     arm = out.results["arms"]["head"]
+    if breaches := _run.out_of_band(cfg, arm):
+        raise StudyError(f"round {k} baseline: {'; '.join(breaches.values())}: the control "
+                         "is wrong, or the metric is gamed already")
     sd = float(arm["sd"])
     threshold = max(cfg.min_delta, 2 * sd / math.sqrt(cfg.run("seeds_per_attempt")))
     line = _ledger.append(root, {
@@ -229,6 +232,9 @@ def _attempt(cfg: Config, root: Path, wt: Path, base: str, lines: list[dict[str,
                                                                           cfg.run_seconds)
     if refusals:
         return "rejected", "; ".join(refusals)
+    if cfg.controls and not _run.controls(root):
+        return "rejected", (f"{_run.COMPARE} predates [[controls]]: no keep goes unchecked "
+                            "(`ar doctor`)")
     output = f"ar/attempts/{entry['n']}.json"
     out = _run.labelled(wt, ["--explore", log_path(root)], [cfg.explore], output,
                         _run.compare_argv(cfg, cfg.explore, cfg.run("seeds_per_attempt")),
@@ -237,12 +243,14 @@ def _attempt(cfg: Config, root: Path, wt: Path, base: str, lines: list[dict[str,
         return out.status, out.reason
     value = _run.metric(out.results)
     entry["metric"] = value
-    keep = _ledger.better(value, entry["best"], cfg.direction, entry["threshold"])
-    if keep:
-        _git.git(root, "merge", "-q", "--ff-only", commit)
     (root / output).parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(wt / output, root / output)
     entry["results"] = output
+    keep = _ledger.better(value, entry["best"], cfg.direction, entry["threshold"])
+    if keep and (breaches := _run.out_of_band(cfg, out.results["arms"]["head"])):
+        return "rejected", "; ".join(breaches.values())  # a better metric that moved one
+    if keep:
+        _git.git(root, "merge", "-q", "--ff-only", commit)
     why = f"delta {value - entry['best']:+.6g} vs threshold {entry['threshold']:.6g}"
     return ("keep" if keep else "discard"), why
 
@@ -323,8 +331,9 @@ def confirm(root: Path) -> Verdict:
         "statistic": f"one-sided exact paired sign-flip permutation test on the {seeds} "
                      f"per-seed differences of {m} (comparison.p_value of {output})",
         "alpha": a, "m": 1, "correction": "none",
-        "go": f"comparison.p_value < {a} and comparison.diff_mean > 0",
-        "stop": f"comparison.p_value >= {a} or comparison.diff_mean <= 0",
+        "go": f"comparison.p_value < {a} and comparison.diff_mean > 0{_bands(cfg, ' and ')}",
+        "stop": f"comparison.p_value >= {a} or comparison.diff_mean <= 0"
+                f"{_bands(cfg, ' or not ')}",
         "disaster": "a run of either arm fails or prints no finite metric",
         **({"online_fdr": online} if online else {}),
     }
@@ -344,7 +353,8 @@ def confirm(root: Path) -> Verdict:
                         cfg.run_seconds * seeds * 2 + 60)
     if out.results is None:
         raise Refused(f"confirmation {out.status}: {out.reason}")
-    verdict = decision(out.results["comparison"], a)
+    verdict = decision(out.results["comparison"], a,
+                       list(_run.out_of_band(cfg, out.results["arms"]["best"])))
     record_test(root, f"r{k}", a, float(out.results["comparison"]["p_value"]), verdict == "GO",
                 output)
     _git.commit_all(root, f"ar: round {k} confirmation results")
@@ -373,9 +383,16 @@ def alpha_of(root: Path, prereg: str) -> float:
     return float(tomllib.loads(head)["alpha"])
 
 
-def decision(comparison: dict[str, Any], alpha: float) -> str:
-    ok = comparison["p_value"] < alpha and comparison["diff_mean"] > 0
+def decision(comparison: dict[str, Any], alpha: float, breaches: list[str] | None = None) -> str:
+    """GO when the best arm is better at level alpha and none of its controls left its band."""
+    ok = comparison["p_value"] < alpha and comparison["diff_mean"] > 0 and not breaches
     return "GO" if ok else "STOP"
+
+
+def _bands(cfg: Config, joint: str) -> str:
+    """The controls' bands, for a pre-registration's go and stop: '' without controls."""
+    return "".join(f"{joint}|arms.best.controls.{c['metric']}.mean - {c['expect']:g}| <= "
+                   f"{c['tolerance']:g}" for c in cfg.controls)
 
 
 def next_round(root: Path) -> dict[str, Any]:

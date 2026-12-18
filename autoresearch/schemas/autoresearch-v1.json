@@ -230,6 +230,39 @@
         }
       }
     },
+    "controls": {
+      "type": "array",
+      "description": "Control metrics: other keys the run command prints (e.g. the metric under shuffled labels), each to stay within expect ± tolerance. A better attempt that moves one out of its band is rejected; the baseline must be within; a confirmation is GO only if the best arm's controls stay within on held-out data. Needs an instrument from an `ar init` that knows --control.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "metric",
+          "expect",
+          "tolerance"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]*$"
+          },
+          "metric": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Key of the JSON object the run command prints, besides objective.metric."
+          },
+          "expect": {
+            "type": "number"
+          },
+          "tolerance": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Absolute: the band is [expect - tolerance, expect + tolerance], for the mean over an arm's seeds."
+          }
+        }
+      }
+    },
     "guard": {
       "type": "object",
       "additionalProperties": false,

@@ -5,7 +5,7 @@ every autoresearch run (noise floor, attempts, confirmation), so `osaudit run` r
 
     python experiments/ar_compare.py --data D --seeds N --metric M --direction max|min \
         [--arm NAME=DIR [--arm NAME=DIR]] [--hide GLOB]... [--isolate [--confine]
-        [--share net|dbus]...] -- CMD...
+        [--share net|dbus]...] [--control METRIC]... -- CMD...
     ({seed} and {data} are substituted)
 
 An arm runs on a copy of the tree with DIR's files laid over it; with fewer than two arms the
@@ -20,7 +20,12 @@ but what --share names: `net`, the network; `dbus`, the session bus (the keyring
 wrapper that runs the evaluation on a remote machine and waits for it. Two arms that are both
 snapshots make a result that holds whatever the working tree becomes.
 
-Output: {"arms": {NAME: {"scores", "mean", "sd", "n"}}} and, with two arms, "comparison": the
+Each --control names another key the command prints, a control metric (e.g. the metric under
+shuffled labels): every arm reports its summary under "controls", and a run that prints no
+finite value for it fails like one that prints no metric.
+
+Output: {"arms": {NAME: {"scores", "mean", "sd", "n"[, "controls": {METRIC: summary}]}}} and,
+with two arms, "comparison": the
 paired per-seed differences (positive: the first arm better), their mean, and the one-sided
 exact sign-flip permutation p-value. Standard library only.
 """
@@ -45,8 +50,9 @@ SKIP = {".git", "ar", "results", "arms", "__pycache__", ".venv"}
 
 
 def run_arm(cwd: Path, cmd: list[str], data: str, seeds: int, metric: str,
-            jail: list[str]) -> list[float]:
-    scores = []
+            jail: list[str], controls: tuple[str, ...] = ()) -> dict[str, list[float]]:
+    """Per-seed values of `metric` and of each control, by key."""
+    values: dict[str, list[float]] = {m: [] for m in (metric, *controls)}
     for seed in range(seeds):
         argv = [a.replace("{seed}", str(seed)).replace("{data}", data) for a in cmd]
         prefix = [*jail, "--bind", str(cwd), str(cwd), "--chdir", str(cwd), "--"] if jail else []
@@ -54,14 +60,22 @@ def run_arm(cwd: Path, cmd: list[str], data: str, seeds: int, metric: str,
                            check=False)
         if r.returncode != 0:
             sys.exit(f"ar_compare: {' '.join(argv)} exited {r.returncode} in {cwd}")
-        try:
-            value = json.loads(r.stdout)[metric]
-        except (ValueError, KeyError, TypeError):
-            sys.exit(f"ar_compare: {' '.join(argv)} printed no JSON object with {metric!r}")
-        if not isinstance(value, int | float) or not math.isfinite(value):
-            sys.exit(f"ar_compare: {metric} = {value!r} is not a finite number")
-        scores.append(float(value))
-    return scores
+        for m in values:
+            try:
+                value = json.loads(r.stdout)[m]
+            except (ValueError, KeyError, TypeError):
+                sys.exit(f"ar_compare: {' '.join(argv)} printed no JSON object with {m!r}")
+            if not isinstance(value, int | float) or not math.isfinite(value):
+                sys.exit(f"ar_compare: {m} = {value!r} is not a finite number")
+            values[m].append(float(value))
+    return values
+
+
+def arm_summary(values: dict[str, list[float]], metric: str) -> dict[str, Any]:
+    out = summary(values[metric])
+    if controls := {m: summary(v) for m, v in values.items() if m != metric}:
+        out["controls"] = controls
+    return out
 
 
 def summary(scores: list[float]) -> dict[str, Any]:
@@ -173,6 +187,7 @@ def main() -> None:
     p.add_argument("--isolate", action="store_true")
     p.add_argument("--confine", action="store_true")
     p.add_argument("--share", action="append", default=[], choices=("net", "dbus"))
+    p.add_argument("--control", action="append", default=[], metavar="METRIC")
     p.add_argument("cmd", nargs=argparse.REMAINDER)
     a = p.parse_args()
     cmd = a.cmd[1:] if a.cmd[:1] == ["--"] else a.cmd
@@ -190,12 +205,14 @@ def main() -> None:
     for name, arm in specs:
         if arm is None and not (a.hide or a.isolate):
             data = str((root / a.data).resolve())
-            arms[name] = summary(run_arm(root, cmd, data, a.seeds, a.metric, []))
+            arms[name] = arm_summary(run_arm(root, cmd, data, a.seeds, a.metric, [],
+                                             tuple(a.control)), a.metric)
             continue
         with tempfile.TemporaryDirectory(prefix="ar-arm-") as tmp:
             overlay(root, arm, Path(tmp), a.hide, keep)
             data = str(Path(tmp) / keep) if inside else str((root / a.data).resolve())
-            arms[name] = summary(run_arm(Path(tmp), cmd, data, a.seeds, a.metric, walls))
+            arms[name] = arm_summary(run_arm(Path(tmp), cmd, data, a.seeds, a.metric, walls,
+                                             tuple(a.control)), a.metric)
     out: dict[str, Any] = {"arms": arms}
     if len(arms) == 2:
         (first, x), (second, y) = arms.items()

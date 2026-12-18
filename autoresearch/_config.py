@@ -150,6 +150,11 @@ class Config:
         return str(m) if m else None
 
     @property
+    def controls(self) -> list[dict[str, Any]]:
+        """[[controls]]: metrics the run also prints, each to stay within expect ± tolerance."""
+        return [dict(c) for c in self.raw.get("controls", [])]
+
+    @property
     def guard(self) -> list[str] | None:
         g = self.raw.get("guard")
         return list(g["command"]) if g else None
@@ -215,6 +220,12 @@ def load(root: Path) -> Config:
     if "sandbox_share" in cfg.raw["run"] and not cfg.run_sandbox:
         raise ConfigError(f"{path}: run.sandbox_share names what a sandboxed run keeps: it "
                           "needs run.sandbox = true")
+    names = [str(c["name"]) for c in cfg.controls]
+    if len(set(names)) < len(names):
+        raise ConfigError(f"{path}: two [[controls]] have the same name")
+    if any(c["metric"] == cfg.metric for c in cfg.controls):
+        raise ConfigError(f"{path}: a control's metric is objective.metric: a control is "
+                          "another number the run prints")
     joined = " ".join(cfg.command)
     if "{seed}" not in joined or "{data}" not in joined:
         raise ConfigError(f"{path}: run.command must contain {{seed}} and {{data}}")

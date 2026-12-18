@@ -25,6 +25,7 @@ def build(cfg: Config, n: int, lines: list[dict[str, Any]], idea: dict[str, Any]
         "editable": cfg.mutable,
         "frozen": cfg.frozen,
         "measure": {"command": cfg.command, "data": cfg.explore},
+        "controls": cfg.controls,
         "history": [{k: x.get(k) for k in keep} for x in lines[-HISTORY:]],
         "idea": idea,
         "reply_schema": REPLY_SCHEMA,
@@ -41,7 +42,9 @@ def prompt(payload: dict[str, Any]) -> str:
         f"Automated research loop, attempt {payload['attempt']}. "
         f"Edit only files matching {payload['editable']} in the current directory so that "
         f"`{o['metric']}` ({o['direction']}) beats {payload['best']:.6g} by more than "
-        f"{payload['keep_threshold']:.3g} when `measure.command` runs on `measure.data`. "
+        f"{payload['keep_threshold']:.3g} when `measure.command` runs on `measure.data`"
+        + (", while every metric in `controls` stays within its expect ± tolerance (an "
+           "attempt that moves one is rejected)" if payload.get("controls") else "") + ". "
         "Do not commit. End with one JSON object matching `reply_schema`. Payload:\n"
     )
     return header + json.dumps(payload, indent=1)

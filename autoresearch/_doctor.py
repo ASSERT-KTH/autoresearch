@@ -72,6 +72,10 @@ def check(root: Path) -> list[Finding]:
         out.append(Finding("doctor/instrument", f"{_run.COMPARE} predates held-out isolation: "
                            "an attempt's code can read every round's held-out data",
                            "start a new study with `ar init` (the instrument is pinned)"))
+    if (root / _run.COMPARE).exists() and cfg.controls and not _run.controls(root):
+        out.append(Finding("doctor/instrument", f"{_run.COMPARE} predates [[controls]]: it "
+                           "reports no control, so every attempt is rejected",
+                           "start a new study with `ar init` (the instrument is pinned)"))
     a, _ = _study.next_test(cfg, root)
     if 2.0 ** -cfg.run("confirm_seeds") >= a:
         need = math.ceil(-math.log2(a)) + 1

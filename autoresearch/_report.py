@@ -62,7 +62,7 @@ def _search_text(cfg: Config, s: dict[str, Any]) -> str:
         f"and its commit stays under `{cfg.attempts_ref}/`.\n")
 
 
-def _confirm_text(k: int, c: dict[str, Any], verdict: str) -> str:
+def _confirm_text(k: int, c: dict[str, Any], verdict: str, breached: list[str]) -> str:
     cmp, arms = c["comparison"], c["arms"]
     return (
         f"\n## Round r{k} (confirmatory)\n\n"
@@ -72,7 +72,9 @@ def _confirm_text(k: int, c: dict[str, Any], verdict: str) -> str:
         f"the round's baseline {fmt(arms['baseline']['mean'])}, a mean paired difference of "
         f"{fmt(cmp['diff_mean'])} for the best commit (one-sided exact sign-flip p = "
         f"{fmt(cmp['p_value'])}), against the level its registration fixed from the study's "
-        f"false-discovery budget. Verdict: {verdict}.\n")
+        f"false-discovery budget. Verdict: {verdict}"
+        + (f", whatever the difference: on this data the best commit moved control "
+           f"{', '.join(breached)} out of its band" if breached else "") + ".\n")
 
 
 def _confirmations(root: Path) -> list[tuple[int, str, dict[str, Any]]]:
@@ -202,8 +204,9 @@ def report(root: Path) -> tuple[int, str]:
     for k, path, c in confirmations:
         cmp, prov = c["comparison"], c["provenance"]
         alpha = alpha_of(root, prov["study"])
-        verdict = decision(cmp, alpha)
-        body += _confirm_text(k, c, verdict)
+        breached = list(_run.out_of_band(cfg, c.get("arms", {}).get("best", {})))
+        verdict = decision(cmp, alpha, breached)
+        body += _confirm_text(k, c, verdict, breached)
         runs.append({"name": f"confirm-r{k}", "host": "local",
                      "command": shlex.join(prov["command"]), "code": [_run.COMPARE],
                      "results": [path]})
