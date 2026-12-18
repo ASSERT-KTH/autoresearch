@@ -21,6 +21,16 @@ needs_bwrap = pytest.mark.skipif(not BWRAP, reason=f"bubblewrap cannot run: {bwr
 TOY = Path(__file__).resolve().parent.parent / "autoresearch" / "examples" / "toy"
 
 
+@pytest.fixture(autouse=True)
+def unsigned(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Test repositories' commits are not signed, whatever the user's git configuration says:
+    a global commit.gpgsign made every commit wait on the user's key (a smartcard: forever)."""
+    for i, key in enumerate(("commit.gpgsign", "tag.gpgsign")):
+        monkeypatch.setenv(f"GIT_CONFIG_KEY_{i}", key)
+        monkeypatch.setenv(f"GIT_CONFIG_VALUE_{i}", "false")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "2")
+
+
 def git(root: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True,
                           text=True).stdout
