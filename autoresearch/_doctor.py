@@ -311,7 +311,7 @@ def _agent_turn(cfg: Config, root: Path) -> list[Finding]:
 
 
 def _osaudit() -> list[Finding]:
-    fix = "uv pip install -U 'osaudit>=0.8.2' (next to ar)"
+    fix = "uv pip install -U 'osaudit>=0.9.0' (next to ar)"
     try:
         r = subprocess.run([*_run.osaudit(), "--version"], capture_output=True, text=True,
                            check=False)

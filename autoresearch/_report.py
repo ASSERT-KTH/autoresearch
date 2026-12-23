@@ -180,7 +180,7 @@ def report(root: Path) -> tuple[int, str]:
     confirmations = _confirmations(root)
     body = f"# Autoresearch: {name}\n\n" + _search_text(cfg, search)
     experiment: dict[str, Any] = {
-        "schema": url("experiment-v1"), "id": EXPERIMENT,
+        "schema": url("experiment-v2"), "id": EXPERIMENT,
         "title": f"Autoresearch on {name}"[:100],
         "question": f"Does each round of the search improve {cfg.metric} ({cfg.direction}) over "
                     "its baseline, on data no run had read?",
@@ -260,8 +260,8 @@ def report(root: Path) -> tuple[int, str]:
         experiment["prereg"] = preregs
         experiment["verdict"] = verdicts
     experiment["runs"], experiment["evidence"] = runs, evidence
-    if problems := validate(experiment, "experiment-v1"):
-        raise StudyError("experiment-v1: " + "; ".join(problems))
+    if problems := validate(experiment, "experiment-v2"):
+        raise StudyError("experiment-v2: " + "; ".join(problems))
     (root / "ar" / "experiment.toml").write_text(dumps(experiment))
     (root / "REPORT.md").write_text(front_matter({"schema": url("document-v1")}, body))
     (root / "osaudit.toml").write_text(osaudit_toml(cfg, depends))

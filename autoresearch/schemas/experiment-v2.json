@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/experiment-v1.json",
+  "$id": "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/experiment-v2.json",
   "title": "Experiment",
-  "description": "experiment.toml, one per experiment directory: the single source of an experiment's metadata (question, mode, verdict) and of how each of its results was produced (runs: code, command, launch script, results, check). Paths are relative to the directory of the file. TOML dates are validated as ISO strings. Specified in https://github.com/ASSERT-KTH/assert-research-agent/blob/main/CONVENTIONS.md.",
+  "description": "experiment.toml, one per experiment directory: the single source of an experiment's metadata (question, mode, verdict) and of how each of its results was produced (runs: code, command, launch script, results, check). Paths are relative to the directory of the file. TOML dates are validated as ISO strings. Specified in https://github.com/ASSERT-KTH/assert-research-agent/blob/main/CONVENTIONS.md. v2: an exploratory experiment names its exploration log, or says why it has none; files of v1 stay valid as v1.",
   "type": "object",
   "required": [
     "schema",
@@ -19,7 +19,7 @@
   "additionalProperties": false,
   "properties": {
     "schema": {
-      "const": "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/experiment-v1.json",
+      "const": "https://github.com/ASSERT-KTH/assert-research-agent/blob/main/schemas/experiment-v2.json",
       "description": "Mandatory: the URL of this schema, which leads back to the conventions."
     },
     "id": {
@@ -45,7 +45,7 @@
         "instrument-validity",
         "replication"
       ],
-      "description": "Why the experiment is (to be) done, one per experiment. open-question: no hypothesis yet, exploratory; explanation: why or how an already observed effect arises (`explains` points at the observation); confirmation: a pre-registered test of a stated hypothesis on unseen data (including a re-run of one's own result); external-validity: does a known result hold on other systems, data or settings; instrument-validity: is a measuring tool trustworthy (controls, known negatives, held-out selection); replication: re-running a published paper's claim (`replicates` names the paper and the claim)."
+      "description": "Why the experiment is (to be) done, one per experiment. open-question: a question without a stated hypothesis when it was asked; explanation: why or how an already observed effect arises (`explains` points at the observation); confirmation: a pre-registered test of a stated hypothesis on unseen data (including a re-run of one's own result); external-validity: does a known result hold on other systems, data or settings; instrument-validity: is a measuring tool trustworthy (controls, known negatives, held-out selection); replication: re-running a published paper's claim (`replicates` names the paper and the claim)."
     },
     "explains": {
       "type": "array",
@@ -96,7 +96,7 @@
         "exploratory",
         "confirmatory"
       ],
-      "description": "confirmatory needs prereg."
+      "description": "The mode of its verdict: confirmatory when it has a pre-registered test (needs prereg), whatever exploration came before it; else exploratory. Each run has its own mode, in the provenance of its results."
     },
     "status": {
       "enum": [
@@ -130,7 +130,13 @@
       "description": "Files that predict this experiment's outcome, written before its runs but committed after them (a file that only mentions the experiment is not listed): they do not make it confirmatory."
     },
     "exploration_log": {
-      "$ref": "#/$defs/paths"
+      "$ref": "#/$defs/paths",
+      "description": "Its exploration logs. Mandatory once an exploratory experiment is past planned (or no_log); a confirmatory one lists those of its pilots."
+    },
+    "no_log": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Exploratory only, instead of exploration_log: why no log was kept. A log is never written after the fact."
     },
     "table": {
       "enum": [
@@ -418,6 +424,57 @@
         "required": [
           "replicates"
         ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "exploratory"
+          },
+          "status": {
+            "not": {
+              "const": "planned"
+            }
+          }
+        },
+        "required": [
+          "mode",
+          "status"
+        ]
+      },
+      "then": {
+        "oneOf": [
+          {
+            "required": [
+              "exploration_log"
+            ],
+            "properties": {
+              "exploration_log": {
+                "minItems": 1
+              }
+            }
+          },
+          {
+            "required": [
+              "no_log"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "no_log"
+        ]
+      },
+      "then": {
+        "properties": {
+          "mode": {
+            "const": "exploratory"
+          }
+        }
       }
     }
   ],

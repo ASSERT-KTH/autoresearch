@@ -44,7 +44,7 @@ class ClaimVerdict:
     claim: str
     kind: str
     verdict: str
-    decision: str            # GO | STOP, as experiment-v1 records it
+    decision: str            # GO | STOP, as experiment-v2 records it
     results: str
     prereg: str
 
